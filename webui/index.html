@@ -934,9 +934,165 @@
       background: #fdeceb;
     }
 
-    .utility-stack {
+    .utility-layout {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+    }
+
+    .utility-layout > .utility-card {
+      min-width: 0;
+      max-width: 100%;
+      background: #fbfcfb;
+      box-shadow: none;
+    }
+
+    .utility-card .toolbar > *,
+    .utility-card textarea {
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .utility-card .stats-strip {
+      margin-top: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .utility-lookup-form,
+    .utility-lookup-results {
+      grid-column: 1 / -1;
+    }
+
+    .utility-lookup-form {
       display: grid;
-      gap: 16px;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+      gap: 20px;
+    }
+
+    .utility-lookup-form .field label {
+      text-transform: none;
+      letter-spacing: 0;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    #utility-lookup-context {
+      margin: 0 0 16px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+      overflow-wrap: anywhere;
+    }
+
+    .utility-lookup-form .actions {
+      margin-top: 12px;
+    }
+
+    #utility-lookup-input {
+      min-height: 128px;
+    }
+
+    .utility-result-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .utility-result-header h3 {
+      margin: 0;
+      font-size: 21px;
+      letter-spacing: -0.025em;
+    }
+
+    #utility-lookup-feedback {
+      min-height: 0;
+      padding: 10px 12px;
+      border-radius: 10px;
+      overflow-wrap: anywhere;
+    }
+
+    .utility-missing {
+      margin-top: 14px;
+      border-top: 1px solid var(--line);
+      padding-top: 12px;
+    }
+
+    .utility-missing summary {
+      width: fit-content;
+      max-width: 100%;
+      color: var(--muted);
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    #utility-lookup-missing {
+      display: block;
+      margin-top: 10px;
+      min-height: 84px;
+      height: 100px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+    }
+
+    .utility-table-wrap {
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      min-height: 160px;
+      max-height: min(60dvh, 640px);
+      margin-top: 16px;
+      border-radius: 12px;
+      overscroll-behavior-x: contain;
+    }
+
+    #utility-lookup-table {
+      width: max-content;
+      min-width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+    }
+
+    #utility-lookup-table td {
+      max-width: 28rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      line-height: 1.6;
+    }
+
+    #utility-lookup-table tbody tr:hover {
+      background: var(--accent-soft);
+    }
+
+    .utility-table-empty {
+      margin: 0;
+      padding: 54px 20px;
+      color: var(--muted);
+      text-align: center;
+      font-size: 13px;
+    }
+
+    .utility-table-hint {
+      margin: 10px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    @media (max-width: 760px) {
+      .utility-lookup-form {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .utility-layout > .utility-card {
+        padding: 14px;
+        border-radius: 14px;
+      }
+
+      .utility-result-header button {
+        width: 100%;
+      }
     }
 
     /* ----- Lọc Case: bố cục 2 thẻ trên + thẻ kết hợp case trải hết chiều ngang ----- */
@@ -1464,7 +1620,6 @@
       </div>
 
       <div class="utility-layout">
-        <div class="utility-stack">
           <div class="utility-card">
             <h3>Distinct list</h3>
             <p>Dán dữ liệu xuống dòng, dấu phẩy hoặc dấu chấm phẩy.</p>
@@ -1485,44 +1640,55 @@
           </div>
 
           <div class="utility-card">
-            <h3>Tra dòng theo list value</h3>
-            <p id="utility-lookup-context">Chưa có job đang mở.</p>
-            <div class="toolbar">
-              <select id="utility-lookup-field"><option value="">Chọn field để tra</option></select>
-              <button class="primary" id="btn-utility-lookup-run" type="button">Tìm dòng</button>
-              <button id="btn-utility-lookup-download" type="button" disabled>Tải sheet hiện tại</button>
-              <button id="btn-utility-lookup-clear" type="button">Xóa</button>
-            </div>
-            <textarea id="utility-lookup-input" class="expr-box" placeholder="Dán danh sách value cần tìm"></textarea>
-            <div class="stats-strip" style="margin-top: 10px;">
-              <span id="utility-lookup-input-total" class="summary-chip">Input items: 0</span>
-              <span id="utility-lookup-input-unique" class="summary-chip">Distinct values: 0</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="utility-stack">
-          <div class="utility-card">
             <h3>Kết quả Distinct</h3>
             <div id="utility-feedback" class="status-box status-warn">Dán dữ liệu rồi bấm Distinct.</div>
             <textarea id="utility-distinct-output" class="expr-box" readonly style="margin-top: 12px;"></textarea>
           </div>
 
-          <div class="utility-card">
-            <h3>Kết quả tra dòng</h3>
-            <div id="utility-lookup-feedback" class="status-box status-warn">Mở job, chọn sheet rồi dán list value.</div>
-            <div class="stats-strip" style="margin-top: 12px;">
+          <div class="utility-card utility-lookup-form">
+            <div>
+              <h3>Tra dòng theo list value</h3>
+              <p id="utility-lookup-context">Chưa có job đang mở.</p>
+              <div class="field">
+                <label for="utility-lookup-field">Field cần tra</label>
+                <select id="utility-lookup-field"><option value="">Chọn field để tra</option></select>
+              </div>
+              <div class="actions">
+                <button class="primary" id="btn-utility-lookup-run" type="button">Tìm dòng</button>
+                <button id="btn-utility-lookup-clear" type="button">Xóa</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="utility-lookup-input">Danh sách value cần tìm</label>
+              <textarea id="utility-lookup-input" class="expr-box" placeholder="Dán danh sách value cần tìm, mỗi value một dòng"></textarea>
+              <div class="stats-strip">
+                <span id="utility-lookup-input-total" class="summary-chip">Input items: 0</span>
+                <span id="utility-lookup-input-unique" class="summary-chip">Distinct values: 0</span>
+              </div>
+            </div>
+          </div>
+
+          <section class="utility-card utility-lookup-results" aria-labelledby="utility-lookup-title">
+            <div class="utility-result-header">
+              <h3 id="utility-lookup-title">Kết quả tra dòng</h3>
+              <button id="btn-utility-lookup-download" type="button" disabled>Tải sheet hiện tại</button>
+            </div>
+            <div id="utility-lookup-feedback" class="status-box status-warn" role="status" aria-live="polite">Mở job, chọn sheet rồi dán list value.</div>
+            <div class="stats-strip">
               <span id="utility-lookup-matched-rows" class="summary-chip">Matched rows: 0</span>
               <span id="utility-lookup-matched-values" class="summary-chip">Matched values: 0</span>
               <span id="utility-lookup-missing-count" class="summary-chip">Missing values: 0</span>
             </div>
-            <label class="muted" for="utility-lookup-missing">Missing values</label>
-            <textarea id="utility-lookup-missing" readonly style="min-height: 90px;"></textarea>
-            <div class="table-wrap" style="margin-top: 12px;">
-              <table id="utility-lookup-table"></table>
+            <details id="utility-lookup-missing-details" class="utility-missing">
+              <summary>Danh sách value không tìm thấy</summary>
+              <textarea id="utility-lookup-missing" aria-label="Danh sách value không tìm thấy" readonly></textarea>
+            </details>
+            <div id="utility-lookup-table-wrap" class="table-wrap utility-table-wrap" tabindex="0" role="region" aria-label="Bảng kết quả tra dòng" aria-describedby="utility-lookup-table-hint" aria-busy="false">
+              <p id="utility-lookup-empty" class="utility-table-empty">Kết quả sẽ hiển thị ở đây sau khi tra dòng.</p>
+              <table id="utility-lookup-table" aria-label="Các dòng khớp với danh sách value"></table>
             </div>
-          </div>
-        </div>
+            <p id="utility-lookup-table-hint" class="utility-table-hint">Cuộn trong bảng để xem thêm dòng và cột. Di chuột lên ô bị rút gọn để xem đầy đủ nội dung.</p>
+          </section>
       </div>
     </section>
   </main>
@@ -2555,7 +2721,11 @@
         return;
       }
       const head = `<thead><tr>${columns.map(column => `<th>${escapeHtml(column)}</th>`).join("")}</tr></thead>`;
-      const body = `<tbody>${(rows || []).map(row => `<tr>${columns.map(column => `<td>${escapeHtml(row?.[column] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody>`;
+      const body = `<tbody>${(rows || []).map(row => `<tr>${columns.map(column => {
+        const value = row?.[column] ?? "";
+        const title = tableId === "utility-lookup-table" ? ` title="${escapeAttr(value)}"` : "";
+        return `<td${title}>${escapeHtml(value)}</td>`;
+      }).join("")}</tr>`).join("")}</tbody>`;
       table.innerHTML = head + body;
     }
 
@@ -2878,6 +3048,9 @@
       state.utilityLookup.lastResult = null;
       document.getElementById("utility-lookup-table").innerHTML = "";
       document.getElementById("utility-lookup-missing").value = "";
+      document.getElementById("utility-lookup-missing-details").open = false;
+      document.getElementById("utility-lookup-empty").hidden = false;
+      document.getElementById("utility-lookup-empty").textContent = "Kết quả sẽ hiển thị ở đây sau khi tra dòng.";
       document.getElementById("utility-lookup-matched-rows").textContent = "Matched rows: 0";
       document.getElementById("utility-lookup-matched-values").textContent = "Matched values: 0";
       document.getElementById("utility-lookup-missing-count").textContent = "Missing values: 0";
@@ -2907,6 +3080,8 @@
       }
       const applied = state.grouping.applied;
       setBox("utility-lookup-feedback", "Đang tra dòng...", "warn");
+      const tableWrap = document.getElementById("utility-lookup-table-wrap");
+      tableWrap.setAttribute("aria-busy", "true");
       try {
         const payload = {
           sheet: currentSheetValue(),
@@ -2937,12 +3112,20 @@
         document.getElementById("utility-lookup-missing-count").textContent = `Missing values: ${formatNumber(output.missing_values_total || 0)}`;
         document.getElementById("utility-lookup-missing").value = (output.missing_values || []).join("\n");
         renderTable("utility-lookup-table", output.columns || [], output.rows || []);
+        const emptyState = document.getElementById("utility-lookup-empty");
+        emptyState.hidden = Boolean(output.rows?.length);
+        emptyState.textContent = "Không có dòng khớp với danh sách value đã nhập.";
+        document.getElementById("utility-lookup-missing-details").open = false;
+        tableWrap.scrollTop = 0;
+        tableWrap.scrollLeft = 0;
         const groupNote = output.group_enabled ? ` Group ${groupLabelFromPayload(output)} -> ${output.distinct_field}.` : "";
         setBox("utility-lookup-feedback", output.matched_rows_total ? `Đã tìm thấy ${output.matched_rows_total} dòng.${groupNote}` : `Không tìm thấy dòng nào.${groupNote}`, output.matched_rows_total ? "ok" : "warn");
         syncDownloadState();
       } catch (error) {
         resetUtilityLookupView(`Tra dòng thất bại: ${error.message}`);
         setBox("utility-lookup-feedback", `Tra dòng thất bại: ${error.message}`, "error");
+      } finally {
+        tableWrap.setAttribute("aria-busy", "false");
       }
     }
 
