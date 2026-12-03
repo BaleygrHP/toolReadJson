@@ -17,7 +17,7 @@ from dateutil.relativedelta import relativedelta
 from helper import build_session, fetch_window_adaptive
 from processCaseInBrim import getCountOfCase, processDataRawToRealData
 from saveNewExcel import saveNewExcel
-from util import update_message_status_box
+from util import PipelineCancelled, check_cancelled, report_progress, update_message_status_box
 
 file_name = "output.xlsx"
 
@@ -107,6 +107,7 @@ def _load_runtime_config(cfg):
 
 
 def _prepare_run_context(self):
+    check_cancelled(self)
     with open("config.json", "r", encoding="utf-8") as f:
         cfg = json.load(f)
 
@@ -231,11 +232,15 @@ def _merge_parts_fast(self, parquet_files, csv_files):
 
 
 def _finalize_and_save(self, df_all, ofc_cd, env, optione1, start_time):
+    check_cancelled(self)
+    update_message_status_box(self, "Processing case data ...")
     try:
         data_after_process = processDataRawToRealData(df_all)
         update_message_status_box(self, "Done processing data")
     except Exception as ex_proc:
         update_message_status_box(self, f"Process data error: {ex_proc}")
+        if getattr(self, "skip_excel_export", False):
+            raise
         end_time = time.time()
         count_time(self, end_time, start_time)
         return
@@ -250,6 +255,7 @@ def _finalize_and_save(self, df_all, ofc_cd, env, optione1, start_time):
         os.makedirs(web_output_dir, exist_ok=True)
 
         for idx, (sheet_name, df_case) in enumerate(data_after_process.items(), 1):
+            check_cancelled(self)
             safe_sheet = re.sub(r"[^A-Za-z0-9._-]+", "_", str(sheet_name)).strip("_") or f"sheet_{idx}"
             parquet_path = os.path.join(web_output_dir, f"{safe_sheet}.parquet")
             try:
@@ -280,6 +286,8 @@ def _run_pipeline_threaded_legacy(self, optione1, start_time, runtime_cfg=None):
     try:
         ctx = _prepare_run_context(self)
         if not ctx:
+            if getattr(self, "skip_excel_export", False):
+                raise RuntimeError("Không thể chuẩn bị batch. Kiểm tra cấu hình và log chi tiết.")
             end_time = time.time()
             count_time(self, end_time, start_time)
             return
@@ -314,8 +322,12 @@ def _run_pipeline_threaded_legacy(self, optione1, start_time, runtime_cfg=None):
                 tasks.append((batch_no, range_no, batch_customers, (fm, to)))
 
         update_message_status_box(self, f"Submitting {len(tasks)} tasks to thread pool ...")
+        progress = dict(tasks_done=0, tasks_total=len(tasks), units_done=0,
+                        units_total=len(customers_all) * len(ranges), rows_received=0, parts_written=0)
+        report_progress(self, progress)
 
         def worker(task):
+            check_cancelled(self)
             bno, rno, batch_customers, (fm, to) = task
             session = build_session()
             headers_local = dict(headers)
@@ -346,17 +358,22 @@ def _run_pipeline_threaded_legacy(self, optione1, start_time, runtime_cfg=None):
             return f"[NO DATA] b{bno} r{rno}"
 
         with ThreadPoolExecutor(max_workers=max_workers) as ex:
-            futures = [ex.submit(worker, t) for t in tasks]
+            futures = {ex.submit(worker, t): t for t in tasks}
             for fut in as_completed(futures):
+                check_cancelled(self)
                 try:
                     msg = fut.result()
                     update_message_status_box(self, msg)
                 except Exception as e:
                     update_message_status_box(self, f"[ERR] {e}")
+                progress["tasks_done"] += 1
+                progress["units_done"] += len(futures[fut][2])
+                report_progress(self, progress)
 
         parquet_files = sorted(glob.glob(os.path.join(tmp_dir, f"{office}_b*_r*.parquet")))
         csv_files = sorted(glob.glob(os.path.join(tmp_dir, f"{office}_b*_r*.csv")))
         update_message_status_box(self, f"Merging parts in {tmp_dir} ...")
+        check_cancelled(self)
         df_all = _merge_parts_fast(self, parquet_files, csv_files)
         if df_all is None or df_all.empty:
             update_message_status_box(self, "No data overall after merge.")
@@ -367,6 +384,8 @@ def _run_pipeline_threaded_legacy(self, optione1, start_time, runtime_cfg=None):
         _finalize_and_save(self, df_all, ofc_cd, env, optione1, start_time)
     except Exception as e:
         update_message_status_box(self, f"Error (threaded): {e}")
+        if getattr(self, "skip_excel_export", False):
+            raise
     finally:
         clear_temp_file(self)
 
@@ -379,6 +398,8 @@ async def run_pipeline_async(self, optione1, start_time, runtime_cfg):
     try:
         ctx = _prepare_run_context(self)
         if not ctx:
+            if getattr(self, "skip_excel_export", False):
+                raise RuntimeError("Không thể chuẩn bị batch. Kiểm tra cấu hình và log chi tiết.")
             end_time = time.time()
             count_time(self, end_time, start_time)
             return
@@ -425,6 +446,16 @@ async def run_pipeline_async(self, optione1, start_time, runtime_cfg):
             "rows_received": 0,
             "parts_written": 0,
         }
+        report_progress(self, progress)
+
+        async def flush_part(rows, part_idx):
+            # A canceled writer must finish its current disk write before tmp cleanup.
+            task = asyncio.create_task(asyncio.to_thread(_flush_rows_to_part, rows, part_idx))
+            try:
+                return await asyncio.shield(task)
+            except asyncio.CancelledError:
+                await task
+                raise
 
         def _flush_rows_to_part(rows, part_idx):
             if not rows:
@@ -450,6 +481,7 @@ async def run_pipeline_async(self, optione1, start_time, runtime_cfg):
                 for range_no, (fm, to) in enumerate(ranges, 1):
                     await task_queue.put((batch_no, range_no, batch_customers, fm, to))
                     progress["tasks_total"] += 1
+                    report_progress(self, progress)
 
             for _ in range(controller.max_workers):
                 await task_queue.put(None)
@@ -463,6 +495,7 @@ async def run_pipeline_async(self, optione1, start_time, runtime_cfg):
 
                 bno, rno, batch_customers, fm, to = task
                 await controller.acquire()
+                completed = False
                 try:
                     rows = await fetch_window_adaptive_async(
                         self,
@@ -477,16 +510,20 @@ async def run_pipeline_async(self, optione1, start_time, runtime_cfg):
                         source_codes=source_codes,
                         throttle=throttle,
                     )
+                    completed = True
                     if rows:
                         await rows_queue.put((bno, rno, rows))
                         update_message_status_box(self, f"[OK] b{bno} r{rno} (+{len(rows)})")
                     else:
                         update_message_status_box(self, f"[NO DATA] b{bno} r{rno}")
                 except Exception as e:
+                    completed = True
                     update_message_status_box(self, f"[ERR] b{bno} r{rno}: {e}")
                 finally:
-                    progress["tasks_done"] += 1
-                    progress["units_done"] += len(batch_customers)
+                    if completed:
+                        progress["tasks_done"] += 1
+                        progress["units_done"] += len(batch_customers)
+                        report_progress(self, progress)
                     await controller.release()
                     task_queue.task_done()
 
@@ -507,10 +544,11 @@ async def run_pipeline_async(self, optione1, start_time, runtime_cfg):
                 if timed_out:
                     if buffer:
                         part_idx += 1
-                        msg = await asyncio.to_thread(_flush_rows_to_part, list(buffer), part_idx)
+                        msg = await flush_part(list(buffer), part_idx)
                         buffer.clear()
                         last_flush = time.monotonic()
                         progress["parts_written"] = part_idx
+                        report_progress(self, progress)
                         if msg != "skip":
                             update_message_status_box(self, msg)
                     continue
@@ -522,20 +560,23 @@ async def run_pipeline_async(self, optione1, start_time, runtime_cfg):
                 bno, rno, rows = item
                 buffer.extend(rows)
                 progress["rows_received"] += len(rows)
+                report_progress(self, progress)
                 rows_queue.task_done()
                 if len(buffer) >= runtime_cfg["flush_rows"]:
                     part_idx += 1
-                    msg = await asyncio.to_thread(_flush_rows_to_part, list(buffer), part_idx)
+                    msg = await flush_part(list(buffer), part_idx)
                     buffer.clear()
                     last_flush = time.monotonic()
                     progress["parts_written"] = part_idx
+                    report_progress(self, progress)
                     if msg != "skip":
                         update_message_status_box(self, msg)
 
             if buffer:
                 part_idx += 1
-                msg = await asyncio.to_thread(_flush_rows_to_part, list(buffer), part_idx)
+                msg = await flush_part(list(buffer), part_idx)
                 progress["parts_written"] = part_idx
+                report_progress(self, progress)
                 if msg != "skip":
                     update_message_status_box(self, msg)
 
@@ -573,16 +614,22 @@ async def run_pipeline_async(self, optione1, start_time, runtime_cfg):
             dispatcher_task = asyncio.create_task(dispatcher())
             workers = [asyncio.create_task(worker(client)) for _ in range(controller.max_workers)]
 
-            await dispatcher_task
-            await task_queue.join()
-            await asyncio.gather(*workers)
+            children = [writer_task, tuner_task, dispatcher_task, *workers]
+            try:
+                await dispatcher_task
+                await task_queue.join()
+                await asyncio.gather(*workers)
 
-            await rows_queue.put("__STOP__")
-            await rows_queue.join()
-            await writer_task
+                await rows_queue.put("__STOP__")
+                await rows_queue.join()
+                await writer_task
 
-            stop_tuner.set()
-            await tuner_task
+                stop_tuner.set()
+                await tuner_task
+            finally:
+                for task in children:
+                    task.cancel()
+                await asyncio.gather(*children, return_exceptions=True)
 
         update_message_status_box(
             self,
@@ -592,6 +639,7 @@ async def run_pipeline_async(self, optione1, start_time, runtime_cfg):
         parquet_files = sorted(glob.glob(os.path.join(tmp_dir, f"{office}_part_*.parquet")))
         csv_files = sorted(glob.glob(os.path.join(tmp_dir, f"{office}_part_*.csv")))
         update_message_status_box(self, f"Merging parts in {tmp_dir} ...")
+        check_cancelled(self)
         df_all = _merge_parts_fast(self, parquet_files, csv_files)
         if df_all is None or df_all.empty:
             update_message_status_box(self, "No data overall after merge.")
@@ -602,13 +650,38 @@ async def run_pipeline_async(self, optione1, start_time, runtime_cfg):
         _finalize_and_save(self, df_all, ofc_cd, env, optione1, start_time)
     except Exception as e:
         update_message_status_box(self, f"Error (async): {e}")
+        if getattr(self, "skip_excel_export", False):
+            raise
         end_time = time.time()
         count_time(self, end_time, start_time)
     finally:
         clear_temp_file(self)
 
 
+async def _run_async_with_cancellation(self, optione1, start_time, runtime_cfg):
+    owner = asyncio.current_task()
+
+    async def watch_stop():
+        while True:
+            await asyncio.sleep(0.2)
+            callback = getattr(self, "cancel_requested", None)
+            if callback and callback():
+                owner.cancel()
+                return
+
+    watcher = asyncio.create_task(watch_stop())
+    try:
+        await run_pipeline_async(self, optione1, start_time, runtime_cfg)
+    except asyncio.CancelledError:
+        check_cancelled(self)
+        raise
+    finally:
+        watcher.cancel()
+        await asyncio.gather(watcher, return_exceptions=True)
+
+
 def onFuncButtonClick(self, MainWindown, optione1):
+    check_cancelled(self)
     start_time = time.time()
     setDefaultDataCount(self)
     update_message_status_box(self, "Start processing ...")
@@ -619,6 +692,8 @@ def onFuncButtonClick(self, MainWindown, optione1):
             cfg = json.load(f)
     except Exception as e:
         update_message_status_box(self, f"Cannot read config.json: {e}")
+        if getattr(self, "skip_excel_export", False):
+            raise
         end_time = time.time()
         count_time(self, end_time, start_time)
         return
@@ -636,10 +711,12 @@ def onFuncButtonClick(self, MainWindown, optione1):
             return
 
         try:
-            asyncio.run(run_pipeline_async(self, optione1, start_time, runtime_cfg))
+            asyncio.run(_run_async_with_cancellation(self, optione1, start_time, runtime_cfg))
             return
         except Exception as e:
             update_message_status_box(self, f"Async pipeline failed: {e}")
+            if getattr(self, "skip_excel_export", False):
+                raise
             end_time = time.time()
             count_time(self, end_time, start_time)
             return

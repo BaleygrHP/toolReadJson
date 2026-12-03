@@ -11,6 +11,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -18,7 +19,8 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 import xlsxwriter
 from pydantic import BaseModel, Field
 
@@ -48,7 +50,9 @@ if str(CODE_DIR) not in sys.path:
     sys.path.append(str(CODE_DIR))
 
 import process  # noqa: E402
-from web_filter import apply_to_dataframe, compile_sql, validate_expression
+from util import PipelineCancelled
+from web_filter import NULLISH_TEXT_VALUES, apply_to_dataframe, compile_sql, validate_expression
+from web_case_search import select_test_cases
 
 
 def _iso(ts: Optional[float]) -> Optional[str]:
@@ -140,10 +144,15 @@ class JobStore:
         self.db_path = str(db_path)
         self._init_db()
 
+    @contextmanager
     def _connect(self):
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
-        return conn
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def _init_db(self):
         with self._connect() as conn:
@@ -236,7 +245,9 @@ class JobStore:
         out = []
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?",
+                """SELECT * FROM jobs WHERE status IN ('pending', 'queued', 'running', 'canceling')
+                   OR job_id IN (SELECT job_id FROM jobs ORDER BY created_at DESC LIMIT ?)
+                   ORDER BY created_at DESC""",
                 (int(limit),),
             ).fetchall()
             for row in rows:
@@ -277,6 +288,20 @@ class JobStore:
                 (export_id, job_id, status, float(time.time())),
             )
             conn.commit()
+
+    def read_logs(self, job_id: str, offset: int, limit: int = 500):
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT line FROM job_logs WHERE job_id = ? ORDER BY id LIMIT ? OFFSET ?",
+                (job_id, limit, offset),
+            ).fetchall()
+        return [row["line"] for row in rows]
+
+    def stream_logs(self, job_id: str):
+        with self._connect() as conn:
+            cursor = conn.execute("SELECT line FROM job_logs WHERE job_id = ? ORDER BY id", (job_id,))
+            for row in cursor:
+                yield (row["line"] + "\n").encode("utf-8")
 
     def update_export(
         self,
@@ -395,6 +420,8 @@ class _StatusText:
 
 class _BridgeUI:
     def __init__(self, payload: Dict, manager, job_id: str):
+        self._manager = manager
+        self._job_id = job_id
         source_types = set(payload.get("source_types", []))
         cache_dir = ARTIFACTS_DIR / job_id / "cases"
         cache_dir.mkdir(parents=True, exist_ok=True)
@@ -415,6 +442,13 @@ class _BridgeUI:
         self.skip_excel_export = True
         self.web_output_dir = str(cache_dir)
         self.web_case_files = {}
+
+    def cancel_requested(self):
+        job = self._manager.get_job(self._job_id)
+        return job is None or job.status == "canceling"
+
+    def report_progress(self, progress):
+        self._manager.update_progress(self._job_id, progress)
 
 
 class JobManager:
@@ -442,8 +476,19 @@ class JobManager:
     def _load_from_store(self):
         loaded = self._store.load_jobs(limit=1000)
         with self._lock:
-            for job in loaded:
+            for job in sorted(loaded, key=lambda item: item.created_at):
                 self._jobs[job.job_id] = job
+                if job.status in ("running", "canceling"):
+                    job.status = "failed"
+                    job.finished_at = time.time()
+                    job.error = "Backend đã khởi động lại khi batch đang xử lý. Có thể chạy lại batch."
+                    self._store.upsert_job(job)
+                    line = f"[{datetime.now():%H:%M:%S}] [ERR] {job.error}"
+                    job.logs.append(line)
+                    self._store.append_log(job.job_id, line, time.time())
+                elif job.status in ("pending", "queued"):
+                    job.status = "pending"
+                    self._queue.put(job.job_id)
 
     def _retention_loop(self):
         while True:
@@ -474,9 +519,69 @@ class JobManager:
         job = JobState(job_id=job_id, payload=payload)
         with self._lock:
             self._jobs[job_id] = job
-        self._store.upsert_job(job)
-        self._queue.put(job_id)
+            self._store.upsert_job(job)
+            self.append_log_locked(job, "Đã thêm batch vào hàng chờ.")
+            self._queue.put(job_id)
         return job_id
+
+    def cancel(self, job_id: str):
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job:
+                raise HTTPException(status_code=404, detail="job not found")
+            if job.status in ("pending", "queued"):
+                job.status = "canceled"
+                job.finished_at = time.time()
+                message = "Đã hủy batch trong hàng chờ."
+            elif job.status == "running":
+                job.status = "canceling"
+                message = "Đã yêu cầu dừng. Đang chờ các thao tác hiện tại kết thúc an toàn."
+            elif job.status in ("canceling", "canceled"):
+                return {"job_id": job_id, "status": job.status}
+            else:
+                raise HTTPException(status_code=409, detail="Batch đã kết thúc; không thể hủy.")
+            self.append_log_locked(job, message)
+            return {"job_id": job_id, "status": job.status}
+
+    def retry(self, job_id: str):
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job:
+                raise HTTPException(status_code=404, detail="job not found")
+            if job.status not in ("failed", "canceled"):
+                raise HTTPException(status_code=409, detail="Chỉ chạy lại batch lỗi hoặc đã hủy.")
+            payload = dict(job.payload)
+        return self.submit(payload)
+
+    def update_progress(self, job_id: str, progress: Dict):
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job:
+                job.progress.update(progress)
+                self._store.upsert_job(job)
+
+    def job_snapshot(self, job: JobState, queue_position=None):
+        now = job.finished_at or time.time()
+        counts = _default_counts()
+        counts.update(job.counts or {})
+        return {
+            "job_id": job.job_id, "status": job.status, "payload": dict(job.payload),
+            "created_at": _iso(job.created_at), "started_at": _iso(job.started_at),
+            "finished_at": _iso(job.finished_at), "progress": dict(job.progress), "counts": counts,
+            "queue_position": queue_position,
+            "elapsed_seconds": max(0, now - job.started_at) if job.started_at else 0,
+            "waiting_seconds": max(0, (job.started_at or now) - job.created_at),
+            "last_log": job.logs[-1] if job.logs else "",
+            "has_output": job.status == "succeeded" and bool(job.output_file or job.case_files), "error": job.error,
+        }
+
+    def snapshots(self):
+        with self._lock:
+            jobs = sorted(self._jobs.values(), key=lambda job: job.created_at)
+            positions = {job.job_id: index + 1 for index, job in enumerate(
+                job for job in jobs if job.status in ("pending", "queued")
+            )}
+            return [self.job_snapshot(job, positions.get(job.job_id)) for job in reversed(jobs)]
 
     def get_job(self, job_id: str) -> Optional[JobState]:
         with self._lock:
@@ -487,22 +592,33 @@ class JobManager:
             return sorted(self._jobs.values(), key=lambda j: j.created_at, reverse=True)
 
     def append_log(self, job_id: str, msg: str):
-        stamp = datetime.now().strftime("%H:%M:%S")
-        line = f"[{stamp}] {msg}"
         with self._lock:
             job = self._jobs.get(job_id)
             if not job:
                 return
-            job.logs.append(line)
-            if len(job.logs) > MAX_LOGS_IN_MEMORY:
-                overflow = len(job.logs) - MAX_LOGS_IN_MEMORY
-                job.logs = job.logs[-MAX_LOGS_IN_MEMORY:]
-                job.logs_dropped += overflow
-            self._update_progress_from_log(job, msg)
-            self._store.upsert_job(job)
-        self._store.append_log(job_id, line, time.time())
+            self.append_log_locked(job, msg)
+
+    def append_log_locked(self, job: JobState, msg: str):
+        line = f"[{datetime.now():%H:%M:%S}] {msg}"
+        job.logs.append(line)
+        if len(job.logs) > MAX_LOGS_IN_MEMORY:
+            overflow = len(job.logs) - MAX_LOGS_IN_MEMORY
+            job.logs = job.logs[-MAX_LOGS_IN_MEMORY:]
+            job.logs_dropped += overflow
+        self._update_progress_from_log(job, msg)
+        self._store.upsert_job(job)
+        self._store.append_log(job.job_id, line, time.time())
 
     def _update_progress_from_log(self, job: JobState, msg: str):
+        job.progress["last_activity_at"] = _iso(time.time())
+        for marker, stage in (
+            ("Start processing", "Chuẩn bị"), ("Calling API", "Lấy dữ liệu API"),
+            ("Merging parts", "Gộp dữ liệu"), ("Done processing data", "Lưu dữ liệu case"),
+            ("Processing case data", "Phân loại case"),
+            ("Done cache case files", "Chuẩn bị kết quả"),
+        ):
+            if marker in msg:
+                job.progress["stage"] = stage
         tune_match = re.search(r"done=(\d+)/(\d+)\s+units=(\d+)/(\d+)", msg)
         if tune_match:
             job.progress["tasks_done"] = int(tune_match.group(1))
@@ -596,6 +712,7 @@ class JobManager:
                     context.get("distinct_field")
                     or ""
                 ),
+                distinct_fields=context.get("distinct_fields") or [],
                 min_distinct=(
                     context.get("min_distinct")
                     or 2
@@ -628,6 +745,7 @@ class JobManager:
                     if grouping
                     else ""
                 ),
+                "distinct_fields": grouping["distinct_fields"] if grouping else [],
                 "min_distinct": (
                     grouping["min_distinct"]
                     if grouping
@@ -851,6 +969,7 @@ class JobManager:
                         )
                         or ""
                     ),
+                    distinct_fields=context.get("distinct_fields") or [],
                     min_distinct=(
                         context.get(
                             "min_distinct"
@@ -917,23 +1036,21 @@ class JobManager:
     def _execute(self, job_id: str):
         with self._lock:
             job = self._jobs.get(job_id)
-            if not job:
+            if not job or job.status not in ("pending", "queued"):
                 return
             job.status = "running"
             job.started_at = time.time()
             self._store.upsert_job(job)
 
-        ui = _BridgeUI(job.payload, self, job_id)
         output_file = None
         case_files = {}
 
         try:
-            before_files = set(glob.glob(str(BASE_DIR / "output*.xlsx")))
+            ui = _BridgeUI(job.payload, self, job_id)
             process.onFuncButtonClick(ui, None, True)
+            if ui.cancel_requested():
+                raise PipelineCancelled()
             case_files = dict(getattr(ui, "web_case_files", {}) or {})
-            if not case_files:
-                after_files = set(glob.glob(str(BASE_DIR / "output*.xlsx")))
-                output_file = self._detect_output_file(job.payload, before_files, after_files)
 
             counts = {
                 "single_case": int(ui.single_case_count.text()),
@@ -947,15 +1064,30 @@ class JobManager:
                 job = self._jobs.get(job_id)
                 if not job:
                     return
-                job.status = "succeeded"
-                job.finished_at = time.time()
+                if job.status == "canceling":
+                    raise PipelineCancelled()
                 job.counts = counts
                 job.output_file = output_file
                 job.case_files = case_files
                 self._store.upsert_job(job)
 
-            # Build cache after success for faster result queries.
-            self.ensure_result_cache(job_id)
+            # Publish succeeded only once cache metadata is ready.
+            self.ensure_result_cache(job_id, preparing=True)
+            with self._lock:
+                if job.status == "canceling":
+                    raise PipelineCancelled()
+                job.status = "succeeded"
+                job.finished_at = time.time()
+                job.progress["stage"] = "Hoàn tất"
+                self.append_log_locked(job, "Batch hoàn tất. Kết quả đã sẵn sàng.")
+        except PipelineCancelled:
+            with self._lock:
+                job.status = "canceled"
+                job.finished_at = time.time()
+                job.case_files = {}
+                job.output_file = None
+                job.progress["stage"] = "Đã hủy"
+                self.append_log_locked(job, "Đã dừng batch. Không công bố kết quả chưa hoàn tất.")
         except Exception as exc:
             with self._lock:
                 job = self._jobs.get(job_id)
@@ -964,9 +1096,7 @@ class JobManager:
                 job.status = "failed"
                 job.finished_at = time.time()
                 job.error = str(exc)
-                job.logs.append(f"[{datetime.now().strftime('%H:%M:%S')}] [ERR] {exc}")
-                self._store.upsert_job(job)
-            self._store.append_log(job_id, f"[{datetime.now().strftime('%H:%M:%S')}] [ERR] {exc}", time.time())
+                self.append_log_locked(job, f"[ERR] {exc}")
 
     def _detect_output_file(self, payload, before_files, after_files):
         env = payload["env"]
@@ -1095,10 +1225,12 @@ class JobManager:
         self._sync_job_counts_from_meta(job_id, normalized_meta)
         return normalized_meta
 
-    def ensure_result_cache(self, job_id: str) -> Dict:
+    def ensure_result_cache(self, job_id: str, *, preparing: bool = False) -> Dict:
         job = self.get_job(job_id)
         if not job:
             raise HTTPException(status_code=404, detail="job not found")
+        if job.status != "succeeded" and not preparing:
+            raise HTTPException(status_code=409, detail="Batch chưa hoàn tất; chưa thể mở kết quả.")
 
         meta_path = self._cache_meta_path(job_id)
         if meta_path.exists():
@@ -1131,7 +1263,7 @@ class JobManager:
                 if not job.output_file or not os.path.exists(job.output_file):
                     # Job đã chạy xong nhưng không có dữ liệu (0 dòng trả về) => cache rỗng,
                     # để UI hiển thị "không có dữ liệu" thay vì báo lỗi khó hiểu.
-                    if job.status == "succeeded":
+                    if job.status == "succeeded" or preparing:
                         meta = {"created_at": _iso(time.time()), "sheets": [], "empty": True}
                         meta_path.write_text(
                             json.dumps(meta, ensure_ascii=True, indent=2), encoding="utf-8"
@@ -1330,315 +1462,124 @@ class JobManager:
         return normalized
 
     def _validate_grouping_fields(
-        self,
-        schema: Dict[str, Any],
-        group_fields: Optional[List[str]],
-        distinct_field: str,
-        group_field: str = "",
-    ) -> Tuple[List[str], str, List[str]]:
+        self, schema: Dict[str, Any], group_fields: Optional[List[str]],
+        distinct_field: str, group_field: str = "",
+        distinct_fields: Optional[List[str]] = None,
+    ) -> Tuple[List[str], List[str], List[str]]:
         columns = list(schema.get("columns", []))
-
-        normalized_group_fields = self._normalize_group_fields(
-            group_fields=group_fields,
-            group_field=group_field,
-        )
-
-        distinct_field = str(distinct_field or "").strip()
-
-        if not normalized_group_fields:
-            raise HTTPException(
-                status_code=400,
-                detail="group_fields must contain at least one field",
-            )
-
-        missing_fields = [
-            field
-            for field in normalized_group_fields
-            if field not in columns
-        ]
-
-        if missing_fields:
-            raise HTTPException(
-                status_code=400,
-                detail=f"group_fields not found: {', '.join(missing_fields)}",
-            )
-
-        if not distinct_field or distinct_field not in columns:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "distinct_field not found: "
-                    f"{distinct_field or '(empty)'}"
-                ),
-            )
-
-        if distinct_field in normalized_group_fields:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "distinct_field must be different "
-                    "from every group field"
-                ),
-            )
-
-        return normalized_group_fields, distinct_field, columns
+        groups = self._normalize_group_fields(group_fields, group_field)
+        distincts = self._normalize_group_fields(distinct_fields, distinct_field)
+        if not groups:
+            raise HTTPException(status_code=400, detail="group_fields must contain at least one field")
+        if not distincts:
+            raise HTTPException(status_code=400, detail="distinct_fields must contain at least one field")
+        for label, fields in (("group_fields", groups), ("distinct_fields", distincts)):
+            missing = [field for field in fields if field not in columns]
+            if missing:
+                raise HTTPException(status_code=400, detail=f"{label} not found: {', '.join(missing)}")
+        if set(groups) & set(distincts):
+            raise HTTPException(status_code=400, detail="distinct_fields must be different from every group field")
+        return groups, distincts, columns
 
     def _resolve_grouping(
-        self,
-        schema: Dict[str, Any],
-        group_enabled: bool = False,
-        group_fields: Optional[List[str]] = None,
-        group_field: str = "",
-        distinct_field: str = "",
-        min_distinct: int = 2,
+        self, schema: Dict[str, Any], group_enabled: bool = False,
+        group_fields: Optional[List[str]] = None, group_field: str = "",
+        distinct_field: str = "", min_distinct: int = 2,
+        distinct_fields: Optional[List[str]] = None,
     ) -> Optional[Dict[str, Any]]:
         if not group_enabled:
             return None
-
-        normalized_group_fields, distinct_field, _ = (
-            self._validate_grouping_fields(
-                schema,
-                group_fields=group_fields,
-                group_field=group_field,
-                distinct_field=distinct_field,
-            )
+        groups, distincts, _ = self._validate_grouping_fields(
+            schema, group_fields, distinct_field, group_field, distinct_fields,
         )
-
         try:
             min_distinct = int(min_distinct or 2)
-        except Exception:
-            raise HTTPException(
-                status_code=400,
-                detail="min_distinct must be an integer >= 2",
-            )
-
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="min_distinct must be an integer >= 2")
         if min_distinct < 2:
-            raise HTTPException(
-                status_code=400,
-                detail="min_distinct must be >= 2",
-            )
-
+            raise HTTPException(status_code=400, detail="min_distinct must be >= 2")
         return {
-            "group_fields": normalized_group_fields,
-
-            # Giữ để client cũ vẫn đọc được.
-            "group_field": normalized_group_fields[0],
-
-            "distinct_field": distinct_field,
+            "group_fields": groups, "group_field": groups[0],
+            "distinct_fields": distincts, "distinct_field": distincts[0],
             "min_distinct": min_distinct,
         }
 
-    def _grouping_row_mask(
-        self,
-        df: pd.DataFrame,
-        grouping: Dict[str, Any],
-    ) -> pd.Series:
-        """
-        Trả về các dòng thuộc group có:
+    @staticmethod
+    def _distinct_series(df: pd.DataFrame, fields: List[str]) -> pd.Series:
+        if len(fields) == 1:
+            return df[fields[0]].copy()
+        # Actual tuples avoid delimiter collisions. A row missing any component
+        # cannot prove a complete distinct combination, as with single-field NULLs.
+        valid = df[fields].notna().all(axis=1).to_numpy()
+        values = [tuple(row) if complete else None for row, complete in zip(
+            df[fields].itertuples(index=False, name=None), valid,
+        )]
+        return pd.Series(values, index=df.index, dtype=object)
 
-        COUNT(DISTINCT distinct_field) >= min_distinct
-
-        Hỗ trợ một hoặc nhiều group fields.
-        """
+    def _grouping_row_mask(self, df: pd.DataFrame, grouping: Dict[str, Any]) -> pd.Series:
         group_fields = grouping["group_fields"]
-        distinct_field = grouping["distinct_field"]
-        min_distinct = grouping["min_distinct"]
-
+        distinct_fields = grouping["distinct_fields"]
         if df.empty:
-            return pd.Series(
-                False,
-                index=df.index,
-                dtype=bool,
-            )
-
-        null_sentinel = "\x00__NULL_GROUP__"
-
+            return pd.Series(False, index=df.index, dtype=bool)
+        # Use an object sentinel so real group values cannot collide with NULL.
+        null_sentinel = object()
         work = df[group_fields].astype(object).copy()
-
         for field in group_fields:
-            work[field] = work[field].where(
-                work[field].notna(),
-                null_sentinel,
-            )
-
-        work["__distinct_value"] = df[
-            distinct_field
-        ].to_numpy()
-
-        distinct_counts = (
-            work.groupby(
-                group_fields,
-                sort=False,
-                dropna=False,
-            )["__distinct_value"]
-            .nunique(dropna=True)
-        )
-
-        valid_index = distinct_counts.index[
-            distinct_counts.to_numpy() >= min_distinct
-        ]
-
-        if len(valid_index) == 0:
-            return pd.Series(
-                False,
-                index=df.index,
-                dtype=bool,
-            )
-
+            work[field] = work[field].where(work[field].notna(), null_sentinel)
+        work["__distinct_value"] = self._distinct_series(df, distinct_fields).to_numpy()
+        counts = work.groupby(group_fields, sort=False, dropna=False)["__distinct_value"].nunique(dropna=True)
+        valid_index = counts.index[counts.to_numpy() >= grouping["min_distinct"]]
         if len(group_fields) == 1:
-            mask = work[group_fields[0]].isin(
-                valid_index
-            ).to_numpy()
+            mask = work[group_fields[0]].isin(valid_index).to_numpy()
         else:
-            row_index = pd.MultiIndex.from_frame(
-                work[group_fields],
-                names=group_fields,
-            )
-            mask = row_index.isin(valid_index)
+            mask = pd.MultiIndex.from_frame(work[group_fields]).isin(valid_index)
+        return pd.Series(mask, index=df.index, dtype=bool)
 
-        return pd.Series(
-            mask,
-            index=df.index,
-            dtype=bool,
-        )
-
-    def _build_group_summary_rows(
-        self,
-        df: pd.DataFrame,
-        grouping: Dict[str, Any],
-    ) -> List[Dict[str, Any]]:
+    def _build_group_summary_rows(self, df: pd.DataFrame, grouping: Dict[str, Any]) -> List[Dict[str, Any]]:
         group_fields = grouping["group_fields"]
-        distinct_field = grouping["distinct_field"]
-        min_distinct = grouping["min_distinct"]
-
+        distinct_fields = grouping["distinct_fields"]
         if df.empty:
             return []
-
-        null_sentinel = "\x00__NULL_GROUP__"
-
-        work = df[
-            group_fields + [distinct_field]
-        ].copy()
-
+        null_sentinel = object()
+        work = df[group_fields].astype(object).copy()
         for field in group_fields:
-            work[field] = (
-                work[field]
-                .astype(object)
-                .where(
-                    work[field].notna(),
-                    null_sentinel,
-                )
-            )
-
-        grouped = work.groupby(
-            group_fields,
-            sort=False,
-            dropna=False,
-        )
-
-        row_counts = grouped.size()
-
-        distinct_counts = grouped[
-            distinct_field
-        ].nunique(dropna=True)
-
-        keep_keys = distinct_counts.index[
-            distinct_counts.to_numpy() >= min_distinct
-        ]
-
-        if len(keep_keys) == 0:
+            work[field] = work[field].where(work[field].notna(), null_sentinel)
+        value_column = "__distinct_value"
+        while value_column in work.columns:
+            value_column += "_"
+        label_column = value_column + "_label"
+        while label_column in work.columns:
+            label_column += "_"
+        work[value_column] = self._distinct_series(df, distinct_fields).to_numpy()
+        stats = work.groupby(group_fields, sort=False, dropna=False)[value_column].agg(["size", "nunique"])
+        stats = stats.loc[stats["nunique"] >= grouping["min_distinct"]]
+        if stats.empty:
             return []
-
-        pairs = work.loc[
-            work[distinct_field].notna(),
-            group_fields + [distinct_field],
-        ].copy()
-
-        pairs[distinct_field] = pairs[
-            distinct_field
-        ].astype(str)
-
-        pairs = (
-            pairs.drop_duplicates()
-            .sort_values(
-                by=group_fields + [distinct_field],
-                kind="stable",
+        pairs = work.loc[work[value_column].notna()].drop_duplicates()
+        if len(distinct_fields) == 1:
+            pairs[label_column] = pairs[value_column].astype(str)
+        else:
+            pairs[label_column] = pairs[value_column].map(
+                lambda value: json.dumps(list(value), ensure_ascii=False, default=str)
             )
-        )
+        labels = pairs.sort_values(label_column, kind="stable").groupby(
+            group_fields, sort=False, dropna=False,
+        )[label_column].agg(", ".join)
+        rows = []
+        for key, row_count, distinct_count in zip(stats.index, stats["size"], stats["nunique"]):
+            keys = (key,) if len(group_fields) == 1 else tuple(key)
+            row = {field: None if value is null_sentinel else str(value) for field, value in zip(group_fields, keys)}
+            row.update({
+                "GROUP_ROW_COUNT": int(row_count), "GROUP_DISTINCT_COUNT": int(distinct_count),
+                "GROUP_DISTINCT_VALUES": labels.get(key),
+            })
+            rows.append(row)
+        rows.sort(key=lambda row: (
+            -row["GROUP_DISTINCT_COUNT"], -row["GROUP_ROW_COUNT"],
+            tuple(str(row[field] or "") for field in group_fields),
+        ))
+        return rows
 
-        distinct_values = (
-            pairs.groupby(
-                group_fields,
-                sort=False,
-            )[distinct_field]
-            .agg(", ".join)
-        )
-
-        summary_rows: List[Dict[str, Any]] = []
-
-        for key in keep_keys:
-            key_values = (
-                (key,)
-                if len(group_fields) == 1
-                else tuple(key)
-            )
-
-            row = {
-                field: (
-                    None
-                    if value == null_sentinel
-                    else str(value)
-                )
-                for field, value in zip(
-                    group_fields,
-                    key_values,
-                )
-            }
-
-            values_text = distinct_values.get(key)
-
-            row.update(
-                {
-                    "GROUP_ROW_COUNT": int(
-                        row_counts.get(key, 0)
-                    ),
-                    "GROUP_DISTINCT_COUNT": int(
-                        distinct_counts.get(key, 0)
-                    ),
-                    "GROUP_DISTINCT_VALUES": (
-                        values_text
-                        if isinstance(values_text, str)
-                        else None
-                    ),
-                }
-            )
-
-            summary_rows.append(row)
-
-        summary_rows.sort(
-            key=lambda row: (
-                -int(
-                    row.get(
-                        "GROUP_DISTINCT_COUNT",
-                        0,
-                    )
-                    or 0
-                ),
-                -int(
-                    row.get(
-                        "GROUP_ROW_COUNT",
-                        0,
-                    )
-                    or 0
-                ),
-                tuple(
-                    str(row.get(field) or "")
-                    for field in group_fields
-                ),
-            )
-        )
-
-        return summary_rows
     def _apply_grouping_to_frame(
         self,
         df: pd.DataFrame,
@@ -1717,6 +1658,7 @@ class JobManager:
         group_fields: Optional[List[str]] = None,
         group_field: str = "",
         distinct_field: str = "",
+        distinct_fields: Optional[List[str]] = None,
         min_distinct: int = 2,
         with_summary: bool = False,
     ) -> Tuple[
@@ -1741,6 +1683,7 @@ class JobManager:
             group_fields=group_fields,
             group_field=group_field,
             distinct_field=distinct_field,
+            distinct_fields=distinct_fields,
             min_distinct=min_distinct,
         )
 
@@ -1773,6 +1716,7 @@ class JobManager:
         group_fields: Optional[List[str]] = None,
         group_field: str = "",
         distinct_field: str = "",
+        distinct_fields: Optional[List[str]] = None,
         min_distinct: int = 2,
     ):
         filters = filters or []
@@ -1792,6 +1736,7 @@ class JobManager:
             group_fields=group_fields,
             group_field=group_field,
             distinct_field=distinct_field,
+            distinct_fields=distinct_fields,
             min_distinct=min_distinct,
         )
 
@@ -1861,7 +1806,7 @@ class JobManager:
             offset : offset + page_size
         ].copy()
 
-        page_df = page_df.where(
+        page_df = page_df.astype(object).where(
             pd.notnull(page_df),
             None,
         )
@@ -1919,6 +1864,7 @@ class JobManager:
                 if grouping
                 else ""
             ),
+            "distinct_fields": grouping["distinct_fields"] if grouping else [],
             "min_distinct": (
                 grouping["min_distinct"]
                 if grouping
@@ -1944,6 +1890,7 @@ class JobManager:
         filter_expr: str = "",
         min_distinct: int = 2,
         search: str = "",
+        distinct_fields: Optional[List[str]] = None,
     ):
         (
             df,
@@ -1960,6 +1907,7 @@ class JobManager:
             group_fields=group_fields,
             group_field=group_field,
             distinct_field=distinct_field,
+            distinct_fields=distinct_fields,
             min_distinct=min_distinct,
             with_summary=True,
         )
@@ -2109,6 +2057,7 @@ class JobManager:
             ),
 
             "distinct_field": distinct_field,
+            "distinct_fields": grouping["distinct_fields"],
             "min_distinct": min_distinct,
             "search": search,
             "filter_expr": filter_expr,
@@ -2117,6 +2066,53 @@ class JobManager:
             ),
             "group_enabled": True,
             "rows": page_rows,
+        }
+
+    def test_case_options(self, job_id: str, sheet: str) -> Dict[str, Any]:
+        sources, _ = self._get_dataset_sources(job_id, sheet)
+        values = set()
+        available = False
+        for source in sources:
+            if "SUBPROCESS" not in self._dataset_columns_for_path(source["path"]):
+                continue
+            available = True
+            for batch in self._iter_dataset_batches(source["path"], ["SUBPROCESS"]):
+                normalized = batch["SUBPROCESS"].astype("string").str.strip().str.upper().dropna()
+                values.update(normalized[~normalized.isin(NULLISH_TEXT_VALUES)].unique().tolist())
+        return {"sheet": sheet, "type_field": "SUBPROCESS", "available": available, "types": sorted(values)}
+
+    def find_test_cases(
+        self, job_id: str, sheet: str, type_field: str, required_types: List[str],
+        case_count: int, filter_expr: str = "", group_enabled: bool = False,
+        group_fields: Optional[List[str]] = None, distinct_field: str = "",
+        distinct_fields: Optional[List[str]] = None,
+        min_distinct: int = 2,
+        excluded_bl_numbers: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        frame, validation, schema, _, grouping, _ = self.materialize_query_frame(
+            job_id, sheet, filter_expr=filter_expr, group_enabled=group_enabled,
+            group_fields=group_fields, distinct_field=distinct_field,
+            distinct_fields=distinct_fields,
+            min_distinct=min_distinct,
+        )
+        try:
+            result = select_test_cases(frame, type_field, required_types, case_count, excluded_bl_numbers or ())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        rows = []
+        for case in result["cases"]:
+            selected = frame.iloc[case.pop("row_positions")]
+            records = json.loads(selected.to_json(orient="records", date_format="iso"))
+            for kind, record in zip(result["required_types"], records):
+                rows.append({**record, "TEST_CASE_NO": case["case_no"], "TEST_REQUIRED_TYPE": kind})
+        return {
+            **result, "sheet": sheet, "type_field": type_field,
+            "normalized_filter_expression": validation.get("normalized_expression", ""),
+            "group_enabled": bool(grouping),
+            "columns": ["TEST_CASE_NO", "TEST_REQUIRED_TYPE", *[
+                col for col in schema["columns"] if col not in ("TEST_CASE_NO", "TEST_REQUIRED_TYPE")
+            ]],
+            "rows": rows, "row_count": len(rows),
         }
 
     def _normalize_lookup_values(self, values: List[Any]) -> Tuple[List[str], List[str]]:
@@ -2153,6 +2149,7 @@ class JobManager:
         group_fields: Optional[List[str]] = None,
         group_field: str = "",
         distinct_field: str = "",
+        distinct_fields: Optional[List[str]] = None,
         min_distinct: int = 2,
     ) -> Dict[str, Any]:
         df, validation, schema, unfiltered_total, grouping, _ = self.materialize_query_frame(
@@ -2163,6 +2160,7 @@ class JobManager:
             group_fields=group_fields,
             group_field=group_field,
             distinct_field=distinct_field,
+            distinct_fields=distinct_fields,
             min_distinct=min_distinct,
         )
         columns = list(schema.get("columns", []))
@@ -2208,7 +2206,7 @@ class JobManager:
         matched_value_set.discard("")
         matched_values = [value for value in distinct_values if value in matched_value_set]
         missing_values = [value for value in distinct_values if value not in matched_value_set]
-        matched_df = matched_df.reindex(columns=columns).where(pd.notnull(matched_df), None)
+        matched_df = matched_df.reindex(columns=columns).astype(object).where(pd.notnull(matched_df), None)
         normalized_filter_expr = validation.get("normalized_expression", "")
         resolved_group_fields = (
             grouping["group_fields"]
@@ -2242,6 +2240,7 @@ class JobManager:
                 if grouping
                 else ""
             ),
+            "distinct_fields": grouping["distinct_fields"] if grouping else [],
             "min_distinct": (
                 grouping["min_distinct"]
                 if grouping
@@ -2285,7 +2284,22 @@ class LookupRowsRequest(BaseModel):
     group_field: str = ""
 
     distinct_field: str = ""
+    distinct_fields: List[str] = Field(default_factory=list)
     min_distinct: int = 2
+
+
+class FindTestCasesRequest(BaseModel):
+    sheet: str = "all_cases"
+    type_field: str = "SUBPROCESS"
+    required_types: List[str] = Field(..., min_length=1, max_length=20)
+    case_count: int = Field(3, ge=1, le=100)
+    excluded_bl_numbers: List[str] = Field(default_factory=list)
+    filter_expr: str = ""
+    group_enabled: bool = False
+    group_fields: List[str] = Field(default_factory=list)
+    distinct_field: str = ""
+    distinct_fields: List[str] = Field(default_factory=list)
+    min_distinct: int = Field(2, ge=1)
 
 
 class CreateExportRequest(BaseModel):
@@ -2302,10 +2316,12 @@ class CreateExportRequest(BaseModel):
     group_field: str = ""
 
     distinct_field: str = ""
+    distinct_fields: List[str] = Field(default_factory=list)
     min_distinct: int = 2
 
 
 app = FastAPI(title="toolReadJson Web")
+app.mount("/static", StaticFiles(directory=str(BASE_DIR / "webui")), name="static")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://127.0.0.1", "http://127.0.0.1:8000", "http://localhost", "http://localhost:8000"],
@@ -2373,6 +2389,27 @@ def create_job(req: RunJobRequest):
     return {"job_id": job_id, "status": "queued"}
 
 
+@app.get("/api/v1/jobs")
+def list_jobs(limit: int = Query(100, ge=1, le=1000)):
+    items = manager.snapshots()
+    active_statuses = {"pending", "queued", "running", "canceling"}
+    active = [item for item in items if item["status"] in active_statuses]
+    recent = [item for item in items if item["status"] not in active_statuses][:limit]
+    summary = {status: sum(item["status"] == status for item in items)
+               for status in ("pending", "running", "canceling", "succeeded", "failed", "canceled")}
+    return {"items": active + recent, "summary": summary, "worker_count": 1}
+
+
+@app.post("/api/v1/jobs/{job_id}/cancel")
+def cancel_job(job_id: str):
+    return manager.cancel(job_id)
+
+
+@app.post("/api/v1/jobs/{job_id}/retry")
+def retry_job(job_id: str):
+    return {"job_id": manager.retry(job_id), "status": "queued"}
+
+
 @app.get("/api/v1/jobs/{job_id}")
 def get_job(job_id: str):
     job = manager.get_job(job_id)
@@ -2384,19 +2421,11 @@ def get_job(job_id: str):
             job = manager.get_job(job_id) or job
         except Exception:
             pass
-    counts = _default_counts()
-    counts.update(job.counts or {})
-    return {
-        "job_id": job.job_id,
-        "status": job.status,
-        "created_at": _iso(job.created_at),
-        "started_at": _iso(job.started_at),
-        "finished_at": _iso(job.finished_at),
-        "progress": job.progress,
-        "counts": counts,
-        "has_output": bool((job.output_file and os.path.exists(job.output_file)) or (job.case_files and len(job.case_files) > 0)),
-        "error": job.error,
-    }
+    with manager._lock:
+        pending = sorted((item for item in manager._jobs.values() if item.status in ("pending", "queued")),
+                         key=lambda item: item.created_at)
+        position = next((index + 1 for index, item in enumerate(pending) if item.job_id == job_id), None)
+        return manager.job_snapshot(job, position)
 
 
 @app.get("/api/v1/jobs/{job_id}/logs")
@@ -2404,14 +2433,17 @@ def get_job_logs(job_id: str, offset: int = Query(0, ge=0)):
     job = manager.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="job not found")
-    # offset là chỉ số tuyệt đối. Quy về vị trí trong buffer hiện tại; nếu client tụt quá xa
-    # (các dòng nó chưa đọc đã bị trim mất) thì bắt đầu từ đầu buffer để log vẫn chảy tiếp.
-    dropped = getattr(job, "logs_dropped", 0)
-    start = offset - dropped
-    if start < 0:
-        start = 0
-    lines = job.logs[start:]
-    return {"logs": lines, "next_offset": dropped + len(job.logs)}
+    lines = manager._store.read_logs(job_id, offset, limit=501)
+    return {"logs": lines[:500], "next_offset": offset + min(len(lines), 500), "has_more": len(lines) > 500}
+
+
+@app.get("/api/v1/jobs/{job_id}/logs/download")
+def download_job_logs(job_id: str):
+    if not manager.get_job(job_id):
+        raise HTTPException(status_code=404, detail="job not found")
+    filename = re.sub(r"[^A-Za-z0-9_-]", "_", job_id)
+    return StreamingResponse(manager._store.stream_logs(job_id), media_type="text/plain; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="batch_{filename}.log"'})
 
 
 @app.get("/api/v1/jobs/{job_id}/sheets")
@@ -2446,6 +2478,25 @@ def lookup_job_rows(
         group_fields=req.group_fields,
         group_field=req.group_field,
         distinct_field=req.distinct_field,
+        distinct_fields=req.distinct_fields,
+        min_distinct=req.min_distinct,
+    )
+
+
+@app.get("/api/v1/jobs/{job_id}/test-cases/options")
+def get_test_case_options(job_id: str, sheet: str = Query("all_cases")):
+    return manager.test_case_options(job_id, sheet)
+
+
+@app.post("/api/v1/jobs/{job_id}/test-cases/search")
+def find_job_test_cases(job_id: str, req: FindTestCasesRequest):
+    return manager.find_test_cases(
+        job_id, sheet=req.sheet, type_field=req.type_field,
+        required_types=req.required_types, case_count=req.case_count,
+        excluded_bl_numbers=req.excluded_bl_numbers,
+        filter_expr=req.filter_expr, group_enabled=req.group_enabled,
+        group_fields=req.group_fields, distinct_field=req.distinct_field,
+        distinct_fields=req.distinct_fields,
         min_distinct=req.min_distinct,
     )
 
@@ -2476,6 +2527,7 @@ def get_job_results(
     group_field: str = Query(""),
 
     distinct_field: str = Query(""),
+    distinct_fields: Optional[List[str]] = Query(None),
     min_distinct: int = Query(
         2,
         ge=2,
@@ -2531,6 +2583,7 @@ def get_job_results(
         group_fields=group_fields or [],
         group_field=group_field,
         distinct_field=distinct_field,
+        distinct_fields=distinct_fields,
         min_distinct=min_distinct,
     )
 
@@ -2548,7 +2601,8 @@ def get_job_grouped_results(
     # Backward compatibility.
     group_field: str = Query(""),
 
-    distinct_field: str = Query(...),
+    distinct_field: str = Query(""),
+    distinct_fields: Optional[List[str]] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(
         100,
@@ -2569,6 +2623,7 @@ def get_job_grouped_results(
         group_fields=group_fields or [],
         group_field=group_field,
         distinct_field=distinct_field,
+        distinct_fields=distinct_fields,
         page=page,
         page_size=page_size,
         filter_expr=filter_expr,
@@ -2612,6 +2667,7 @@ def create_export(job_id: str, req: Optional[CreateExportRequest] = Body(None)):
             "group_fields": req.group_fields,
             "group_field": req.group_field,
             "distinct_field": req.distinct_field,
+            "distinct_fields": req.distinct_fields,
             "min_distinct": req.min_distinct,
         }
     return manager.create_export(job_id, context=context)

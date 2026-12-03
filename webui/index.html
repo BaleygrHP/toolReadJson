@@ -9,1278 +9,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <style>
-    :root {
-      --bg: #f4f6fb;
-      --panel: #ffffff;
-      --ink: #152238;
-      --muted: #68758c;
-      --line: #dbe2ef;
-      --accent: #0d66ff;
-      --accent-soft: #e7f0ff;
-      --ok: #0f9d58;
-      --warn: #2563eb;
-      --err: #d93025;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      min-height: 100vh;
-      font-family: "Segoe UI", "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
-      color: var(--ink);
-      background: radial-gradient(circle at 0 0, #dbe8ff 0%, #f4f6fb 40%, #f4f6fb 100%);
-    }
-    .shell {
-      width: 100%;
-      min-height: 100vh;
-      margin: 0;
-      padding: 20px 24px 28px;
-    }
-    .hero {
-      background: linear-gradient(120deg, #ffffff 0%, #f6faff 100%);
-      border: 1px solid var(--line);
-      border-radius: 16px;
-      padding: 20px 22px;
-      box-shadow: 0 12px 28px rgba(17, 34, 68, 0.06);
-    }
-    .hero h1 {
-      margin: 0;
-      font-size: 24px;
-      letter-spacing: 0.2px;
-    }
-    .hero p {
-      margin: 8px 0 0;
-      color: var(--muted);
-      font-size: 14px;
-    }
-    .tabs {
-      display: flex;
-      gap: 8px;
-      margin-top: 16px;
-      flex-wrap: wrap;
-    }
-    .tab-btn {
-      border: 1px solid var(--line);
-      background: var(--panel);
-      color: var(--ink);
-      border-radius: 999px;
-      padding: 9px 14px;
-      font-size: 13px;
-      cursor: pointer;
-    }
-    .tab-btn.active {
-      border-color: #b8d2ff;
-      background: var(--accent-soft);
-      color: #0948b3;
-      font-weight: 600;
-    }
-    .panel {
-      display: none;
-      margin-top: 14px;
-      background: var(--panel);
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      padding: 16px;
-      box-shadow: 0 6px 18px rgba(20, 36, 68, 0.04);
-    }
-    .panel.active { display: block; }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-      gap: 12px;
-      align-items: end;
-    }
-    .field { display: flex; flex-direction: column; gap: 6px; }
-    .field label { font-size: 12px; color: var(--muted); }
-    input, select, textarea, button {
-      font: inherit;
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      padding: 10px 12px;
-      background: #fff;
-      color: var(--ink);
-    }
-    textarea {
-      width: 100%;
-      min-height: 140px;
-      resize: vertical;
-    }
-    button:disabled {
-      opacity: 0.55;
-      cursor: not-allowed;
-    }
-    button.primary {
-      background: var(--accent);
-      color: #fff;
-      border-color: var(--accent);
-      cursor: pointer;
-      font-weight: 600;
-    }
-    .sources {
-      display: flex;
-      gap: 12px;
-      flex-wrap: wrap;
-      padding: 10px 12px;
-      border: 1px solid var(--line);
-      border-radius: 10px;
-    }
-    .metrics {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 12px;
-      margin-bottom: 12px;
-    }
-    .card {
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      padding: 10px 12px;
-      background: #fcfdff;
-    }
-    .card .k {
-      font-size: 11px;
-      color: var(--muted);
-      text-transform: uppercase;
-      letter-spacing: 0.3px;
-    }
-    .card .v {
-      margin-top: 4px;
-      font-size: 18px;
-      font-weight: 700;
-    }
-    .status-pill {
-      display: inline-block;
-      padding: 6px 10px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 600;
-      background: #eef2fb;
-      color: #244269;
-    }
-    .status-running { background: #ecf4ff; color: #0a4fba; }
-    .status-succeeded { background: #eaf8ef; color: #0f7d45; }
-    .status-failed { background: #fdeceb; color: #b32821; }
-    .logs {
-      margin-top: 10px;
-      background: #0f1727;
-      color: #dbe6ff;
-      border-radius: 12px;
-      min-height: 260px;
-      max-height: min(52vh, 560px);
-      overflow: auto;
-      padding: 12px;
-      font-family: "Cascadia Mono", Consolas, monospace;
-      font-size: 12px;
-      line-height: 1.5;
-      white-space: pre-wrap;
-    }
-    .toolbar {
-      display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin-bottom: 10px;
-      align-items: center;
-    }
-    .mode-switch {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-bottom: 12px;
-    }
-    .mode-btn {
-      border: 1px solid var(--line);
-      background: var(--panel);
-      color: var(--ink);
-      border-radius: 999px;
-      padding: 8px 13px;
-      font-size: 13px;
-      cursor: pointer;
-    }
-    .mode-btn.active {
-      border-color: #b8d2ff;
-      background: var(--accent-soft);
-      color: #0948b3;
-      font-weight: 600;
-    }
-    .filter-layout {
-      display: grid;
-      grid-template-columns: 1.1fr 1.4fr;
-      gap: 16px;
-    }
-    .filter-card {
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      padding: 12px;
-      background: #fcfdff;
-    }
-    .filter-grid {
-      display: grid;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-      gap: 10px;
-      align-items: end;
-    }
-    .filter-mode { display: none; }
-    .filter-mode.active { display: block; }
-    .expr-box {
-      min-height: 160px;
-      font-family: "Cascadia Mono", Consolas, monospace;
-      font-size: 12px;
-      line-height: 1.5;
-    }
-    .builder-list {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      min-height: 44px;
-      margin-bottom: 10px;
-    }
-    .builder-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      border: 1px solid #c9d9f8;
-      background: #eef4ff;
-      color: #18417a;
-      border-radius: 999px;
-      padding: 6px 10px;
-      font-size: 12px;
-    }
-    .builder-chip button {
-      border: 0;
-      background: transparent;
-      padding: 0;
-      color: #18417a;
-      cursor: pointer;
-      font-weight: 700;
-    }
-    .status-box {
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      padding: 12px;
-      background: #f8fbff;
-      white-space: pre-wrap;
-      font-size: 13px;
-      line-height: 1.5;
-    }
-    .status-ok {
-      border-color: #b9e2c9;
-      background: #edf8f1;
-      color: #125c35;
-    }
-    .status-error {
-      border-color: #f1c4c0;
-      background: #fff2f1;
-      color: #8a241d;
-    }
-    .status-warn {
-      border-color: #bfd7ff;
-      background: #eef5ff;
-      color: #1f4fa3;
-    }
-    .helper-list {
-      margin: 0;
-      padding-left: 18px;
-      color: var(--muted);
-      font-size: 12px;
-      line-height: 1.5;
-    }
-    .code-inline {
-      font-family: "Cascadia Mono", Consolas, monospace;
-      font-size: 12px;
-      background: #f2f6ff;
-      border: 1px solid #d7e3ff;
-      border-radius: 8px;
-      padding: 2px 6px;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 12px;
-    }
-    th, td {
-      border-bottom: 1px solid var(--line);
-      padding: 8px 10px;
-      text-align: left;
-      vertical-align: top;
-    }
-    th { background: #f8fbff; position: sticky; top: 0; }
-    .table-wrap {
-      max-height: min(62vh, 760px);
-      overflow: auto;
-      border: 1px solid var(--line);
-      border-radius: 10px;
-    }
-    .muted { color: var(--muted); font-size: 12px; }
-    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    @media (max-width: 980px) {
-      .shell { padding: 16px; }
-      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .filter-layout { grid-template-columns: 1fr; }
-      .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    }
-    :root {
-      --bg: #f4efe5;
-      --bg-start: #f6f1e7;
-      --bg-end: #eef1ee;
-      --panel: rgba(255, 255, 255, 0.78);
-      --ink: #14213d;
-      --muted: #68748b;
-      --line: rgba(20, 33, 61, 0.14);
-      --accent: #0f766e;
-      --accent-2: #169e8d;
-      --accent-soft: rgba(15, 118, 110, 0.12);
-      --ok: #0f7d45;
-      --warn: #1f4fa3;
-      --error: #b32821;
-      --shadow: 0 20px 44px rgba(22, 33, 61, 0.1);
-      --font-sans: "Outfit", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
-      --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
-    }
-
-    html { scroll-behavior: smooth; }
-
-    * {
-      box-sizing: border-box;
-    }
-
-    body {
-      margin: 0;
-      min-height: 100dvh;
-      overflow-x: hidden;
-      font-family: var(--font-sans);
-      font-feature-settings: "cv11", "ss01";
-      color: var(--ink);
-      background:
-        radial-gradient(circle at top left, rgba(15, 118, 110, 0.18), transparent 34%),
-        radial-gradient(circle at top right, rgba(22, 158, 141, 0.12), transparent 30%),
-        linear-gradient(180deg, var(--bg-start) 0%, #eef2ee 52%, var(--bg-end) 100%);
-    }
-
-    body::before {
-      content: "";
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      background-image:
-        linear-gradient(rgba(20, 33, 61, 0.018) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(20, 33, 61, 0.018) 1px, transparent 1px);
-      background-size: 28px 28px;
-      mask-image: radial-gradient(circle at center, black 52%, transparent 100%);
-    }
-
-    button,
-    input,
-    select,
-    textarea {
-      font: inherit;
-    }
-
-    button,
-    input,
-    select,
-    textarea {
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      padding: 11px 13px;
-      background: rgba(255, 255, 255, 0.94);
-      color: var(--ink);
-    }
-
-    button {
-      cursor: pointer;
-      transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
-    }
-
-    button:hover:not(:disabled) {
-      transform: translateY(-1px);
-      border-color: rgba(15, 118, 110, 0.36);
-      box-shadow: 0 10px 22px rgba(20, 33, 61, 0.08);
-    }
-
-    button:active:not(:disabled) {
-      transform: translateY(0) scale(0.985);
-      box-shadow: 0 4px 10px rgba(20, 33, 61, 0.08);
-    }
-
-    :focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 2px;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      html { scroll-behavior: auto; }
-      * { transition-duration: 0.01ms !important; }
-    }
-
-    button:disabled,
-    input:disabled,
-    select:disabled,
-    textarea:disabled {
-      opacity: 0.58;
-      cursor: not-allowed;
-    }
-
-    button.primary {
-      border-color: var(--accent);
-      color: #fff;
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
-      font-weight: 800;
-    }
-
-    textarea {
-      width: 100%;
-      resize: vertical;
-    }
-
-    .shell {
-      width: 100%;
-      max-width: 1680px;
-      margin: 0 auto;
-      padding: 18px clamp(14px, 2.4vw, 34px) 40px;
-      position: relative;
-      z-index: 1;
-    }
-
-    .hero,
-    .panel {
-      border: 1px solid rgba(255, 255, 255, 0.42);
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(241, 247, 252, 0.82));
-      backdrop-filter: blur(14px);
-      box-shadow: var(--shadow);
-    }
-
-    .hero {
-      padding: 20px 22px;
-      border-radius: 26px;
-    }
-
-    .hero h1 {
-      margin: 0;
-      font-size: clamp(30px, 4vw, 48px);
-      line-height: 1;
-      letter-spacing: -0.045em;
-    }
-
-    .hero p {
-      margin: 10px 0 0;
-      max-width: 80ch;
-      color: var(--muted);
-      line-height: 1.65;
-    }
-
-    .hero-meta {
-      display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin-top: 18px;
-    }
-
-    .summary-chip,
-    .status-pill,
-    .section-tag {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      border: 1px solid rgba(20, 33, 61, 0.08);
-      border-radius: 999px;
-      padding: 7px 11px;
-      background: rgba(255, 255, 255, 0.88);
-      font-size: 12px;
-      font-weight: 700;
-    }
-
-    .tabs {
-      display: grid;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-      gap: 10px;
-      margin-top: 14px;
-    }
-
-    .tab-btn {
-      display: flex;
-      align-items: center;
-      justify-content: flex-start;
-      gap: 10px;
-      min-height: 58px;
-      text-align: left;
-      background: rgba(255, 255, 255, 0.84);
-      font-weight: 700;
-    }
-
-    .tab-btn.active {
-      border-color: rgba(15, 118, 110, 0.34);
-      color: #0b5d58;
-      background: linear-gradient(135deg, rgba(15, 118, 110, 0.16), rgba(255, 255, 255, 0.96));
-    }
-
-    .tab-step {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 30px;
-      height: 30px;
-      flex: 0 0 30px;
-      border-radius: 50%;
-      background: rgba(20, 33, 61, 0.06);
-      font-size: 12px;
-      font-weight: 700;
-    }
-    .tab-copy {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      min-width: 0;
-    }
-    .tab-copy strong {
-      font-size: 14px;
-      font-weight: 800;
-    }
-    .tab-copy small {
-      color: var(--muted);
-      font-size: 12px;
-      line-height: 1.45;
-    }
-    .panel {
-      display: none;
-      margin-top: 16px;
-      padding: 26px;
-      border-radius: 28px;
-    }
-
-    .panel.active {
-      display: block;
-    }
-
-    .section-header {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 18px;
-      margin-bottom: 22px;
-    }
-
-    .section-header h2 {
-      margin: 0;
-      font-size: 27px;
-      letter-spacing: -0.04em;
-    }
-
-    .section-header p {
-      margin: 8px 0 0;
-      max-width: 72ch;
-      color: var(--muted);
-      line-height: 1.6;
-    }
-
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 12px;
-      align-items: end;
-    }
-
-    .field {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      min-width: 0;
-    }
-
-    .field label {
-      color: var(--muted);
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-    }
-
-    .sources {
-      display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin-top: 12px;
-      padding: 12px;
-      border: 1px solid var(--line);
-      border-radius: 18px;
-      background: rgba(255, 255, 255, 0.68);
-    }
-
-    .sources label {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      padding: 8px 10px;
-      border: 1px solid rgba(20, 33, 61, 0.08);
-      border-radius: 12px;
-      background: rgba(255, 255, 255, 0.84);
-      font-weight: 700;
-    }
-
-    .toolbar,
-    .actions,
-    .stats-strip,
-    .mode-switch {
-      display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
-      align-items: center;
-    }
-
-    .toolbar {
-      margin-bottom: 12px;
-    }
-
-    .toolbar > select,
-    .toolbar > input {
-      min-width: 180px;
-      flex: 1 1 180px;
-    }
-
-    .metrics {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-
-    .card,
-    .filter-card,
-    .utility-card {
-      border: 1px solid rgba(20, 33, 61, 0.08);
-      border-radius: 20px;
-      padding: 18px;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(242, 247, 252, 0.84));
-      box-shadow: 0 14px 28px rgba(20, 33, 61, 0.05);
-    }
-
-    .card .k {
-      color: var(--muted);
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-    }
-
-    .card .v {
-      margin-top: 6px;
-      font-size: 23px;
-      font-weight: 800;
-      font-variant-numeric: tabular-nums;
-      letter-spacing: -0.01em;
-    }
-
-    .logs {
-      min-height: 360px;
-      max-height: min(68vh, 780px);
-      overflow: auto;
-      border: 1px solid rgba(191, 219, 254, 0.14);
-      border-radius: 20px;
-      padding: 18px;
-      color: #d6e8ff;
-      background: linear-gradient(180deg, rgba(7, 15, 27, 0.97), rgba(18, 28, 46, 0.99));
-      font-family: "Cascadia Mono", Consolas, monospace;
-      font-size: 12px;
-      line-height: 1.6;
-      white-space: pre-wrap;
-    }
-
-    .filter-layout,
-    .utility-layout {
-      display: grid;
-      grid-template-columns: minmax(0, 1.1fr) minmax(360px, 0.9fr);
-      gap: 16px;
-    }
-
-    .filter-card h3,
-    .utility-card h3 {
-      margin: 0 0 7px;
-    }
-
-    .filter-card > p,
-    .utility-card > p {
-      margin: 0 0 14px;
-      color: var(--muted);
-      line-height: 1.55;
-    }
-
-    .filter-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 10px;
-      align-items: end;
-    }
-
-    .mode-switch {
-      margin-bottom: 12px;
-    }
-
-    .mode-btn.active {
-      border-color: rgba(15, 118, 110, 0.34);
-      color: #0b5d58;
-      background: var(--accent-soft);
-      font-weight: 800;
-    }
-
-    .filter-mode,
-    .results-view {
-      display: none;
-    }
-
-    .filter-mode.active,
-    .results-view.active {
-      display: block;
-    }
-
-    .expr-box {
-      min-height: 158px;
-      font-family: "Cascadia Mono", Consolas, monospace;
-      font-size: 12px;
-      line-height: 1.55;
-    }
-
-    .builder-list {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      min-height: 44px;
-      margin: 12px 0;
-    }
-
-    .builder-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 7px 10px;
-      border: 1px solid rgba(15, 118, 110, 0.22);
-      border-radius: 999px;
-      color: #0c5d57;
-      background: rgba(15, 118, 110, 0.1);
-      font-family: "Cascadia Mono", Consolas, monospace;
-      font-size: 12px;
-    }
-
-    .builder-chip button {
-      padding: 0;
-      border: 0;
-      background: transparent;
-      box-shadow: none;
-      color: inherit;
-      font-weight: 900;
-    }
-
-    .status-box {
-      min-height: 78px;
-      padding: 14px;
-      border: 1px solid var(--line);
-      border-radius: 17px;
-      background: rgba(248, 251, 255, 0.94);
-      font-size: 13px;
-      line-height: 1.55;
-      white-space: pre-wrap;
-    }
-
-    .status-ok {
-      border-color: #b9e2c9;
-      color: #125c35;
-      background: #edf8f1;
-    }
-
-    .status-warn {
-      border-color: #bfd7ff;
-      color: #1f4fa3;
-      background: #eef5ff;
-    }
-
-    .status-error {
-      border-color: #f1c4c0;
-      color: #8a241d;
-      background: #fff2f1;
-    }
-
-    .muted {
-      color: var(--muted);
-      font-size: 12px;
-      line-height: 1.55;
-    }
-
-    .code-inline {
-      display: inline-flex;
-      align-items: center;
-      padding: 3px 7px;
-      border: 1px solid rgba(15, 118, 110, 0.14);
-      border-radius: 8px;
-      color: #0c5d57;
-      background: rgba(15, 118, 110, 0.07);
-      font-family: "Cascadia Mono", Consolas, monospace;
-      font-size: 12px;
-    }
-
-    .helper-list {
-      margin: 14px 0 0;
-      padding-left: 20px;
-      color: var(--muted);
-      font-size: 12px;
-      line-height: 1.65;
-    }
-
-    .group-fields-block {
-      display: flex;
-      flex: 2 1 430px;
-      flex-direction: column;
-      gap: 8px;
-      min-width: 300px;
-    }
-
-    .group-fields-container {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .group-field-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .group-field-row select {
-      min-width: 220px;
-      flex: 1 1 auto;
-    }
-
-    .group-field-remove {
-      flex: 0 0 auto;
-      white-space: nowrap;
-    }
-
-    .group-controls {
-      align-items: flex-start;
-    }
-
-    .table-wrap {
-      max-height: min(72vh, 900px);
-      overflow: auto;
-      border: 1px solid rgba(20, 33, 61, 0.08);
-      border-radius: 18px;
-      background: rgba(255, 255, 255, 0.76);
-    }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 12px;
-    }
-
-    th,
-    td {
-      padding: 11px 12px;
-      border-bottom: 1px solid rgba(20, 33, 61, 0.08);
-      text-align: left;
-      vertical-align: top;
-      white-space: nowrap;
-    }
-
-    td {
-      font-variant-numeric: tabular-nums;
-    }
-
-    th {
-      position: sticky;
-      top: 0;
-      z-index: 2;
-      color: #294264;
-      background: #f6f8fb;
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-    }
-
-    tbody tr:nth-child(even) {
-      background: rgba(244, 247, 250, 0.72);
-    }
-
-    .input-invalid {
-      border-color: rgba(182, 64, 45, 0.7) !important;
-      box-shadow: 0 0 0 3px rgba(182, 64, 45, 0.13) !important;
-      background: #fff5f4 !important;
-    }
-
-    .history-export-status {
-      display: inline-flex;
-      max-width: 220px;
-      overflow: hidden;
-      padding: 5px 9px;
-      border-radius: 999px;
-      background: #eef2fb;
-      font-size: 11px;
-      font-weight: 800;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .status-running {
-      color: #0a4fba;
-      background: #ecf4ff;
-    }
-
-    .status-succeeded {
-      color: #0f7d45;
-      background: #eaf8ef;
-    }
-
-    .status-failed {
-      color: #b32821;
-      background: #fdeceb;
-    }
-
-    .utility-layout {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      align-items: start;
-    }
-
-    .utility-layout > .utility-card {
-      min-width: 0;
-      max-width: 100%;
-      background: #fbfcfb;
-      box-shadow: none;
-    }
-
-    .utility-card .toolbar > *,
-    .utility-card textarea {
-      min-width: 0;
-      max-width: 100%;
-    }
-
-    .utility-card .stats-strip {
-      margin-top: 12px;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .utility-lookup-form,
-    .utility-lookup-results {
-      grid-column: 1 / -1;
-    }
-
-    .utility-lookup-form {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-      gap: 20px;
-    }
-
-    .utility-lookup-form .field label {
-      text-transform: none;
-      letter-spacing: 0;
-      font-size: 12px;
-      font-weight: 600;
-    }
-
-    #utility-lookup-context {
-      margin: 0 0 16px;
-      color: var(--muted);
-      font-size: 13px;
-      line-height: 1.6;
-      overflow-wrap: anywhere;
-    }
-
-    .utility-lookup-form .actions {
-      margin-top: 12px;
-    }
-
-    #utility-lookup-input {
-      min-height: 128px;
-    }
-
-    .utility-result-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-
-    .utility-result-header h3 {
-      margin: 0;
-      font-size: 21px;
-      letter-spacing: -0.025em;
-    }
-
-    #utility-lookup-feedback {
-      min-height: 0;
-      padding: 10px 12px;
-      border-radius: 10px;
-      overflow-wrap: anywhere;
-    }
-
-    .utility-missing {
-      margin-top: 14px;
-      border-top: 1px solid var(--line);
-      padding-top: 12px;
-    }
-
-    .utility-missing summary {
-      width: fit-content;
-      max-width: 100%;
-      color: var(--muted);
-      font-size: 13px;
-      cursor: pointer;
-    }
-
-    #utility-lookup-missing {
-      display: block;
-      margin-top: 10px;
-      min-height: 84px;
-      height: 100px;
-      font-family: var(--font-mono);
-      font-size: 12px;
-    }
-
-    .utility-table-wrap {
-      width: 100%;
-      min-width: 0;
-      max-width: 100%;
-      min-height: 160px;
-      max-height: min(60dvh, 640px);
-      margin-top: 16px;
-      border-radius: 12px;
-      overscroll-behavior-x: contain;
-    }
-
-    #utility-lookup-table {
-      width: max-content;
-      min-width: 100%;
-      border-collapse: separate;
-      border-spacing: 0;
-    }
-
-    #utility-lookup-table td {
-      max-width: 28rem;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      line-height: 1.6;
-    }
-
-    #utility-lookup-table tbody tr:hover {
-      background: var(--accent-soft);
-    }
-
-    .utility-table-empty {
-      margin: 0;
-      padding: 54px 20px;
-      color: var(--muted);
-      text-align: center;
-      font-size: 13px;
-    }
-
-    .utility-table-hint {
-      margin: 10px 0 0;
-      color: var(--muted);
-      font-size: 12px;
-      line-height: 1.6;
-    }
-
-    @media (max-width: 760px) {
-      .utility-lookup-form {
-        grid-template-columns: minmax(0, 1fr);
-      }
-
-      .utility-layout > .utility-card {
-        padding: 14px;
-        border-radius: 14px;
-      }
-
-      .utility-result-header button {
-        width: 100%;
-      }
-    }
-
-    /* ----- Lọc Case: bố cục 2 thẻ trên + thẻ kết hợp case trải hết chiều ngang ----- */
-    #case-combo-card {
-      grid-column: 1 / -1;
-    }
-
-    /* Nhóm điều kiện group: tách khỏi khối phẳng, có tiêu đề rõ ràng */
-    .group-block {
-      margin-top: 14px;
-      padding: 16px;
-      border: 1px solid rgba(20, 33, 61, 0.08);
-      border-radius: 17px;
-      background: rgba(255, 255, 255, 0.55);
-    }
-
-    .group-block-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-      margin-bottom: 14px;
-    }
-
-    .switch-label {
-      display: inline-flex;
-      align-items: center;
-      gap: 9px;
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--ink);
-      cursor: pointer;
-    }
-
-    .switch-label input {
-      width: 16px;
-      height: 16px;
-      accent-color: var(--accent);
-    }
-
-    /* ----- Chọn nhanh case: điều khiển tri-state dạng segmented ----- */
-    .case-combo-list {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-      gap: 10px;
-      margin: 4px 0 2px;
-    }
-
-    .case-combo-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-      flex-wrap: wrap;
-      padding: 12px 14px;
-      border: 1px solid rgba(20, 33, 61, 0.08);
-      border-radius: 14px;
-      background: rgba(255, 255, 255, 0.7);
-      transition: border-color 160ms ease, background 160ms ease;
-    }
-
-    .case-combo-row[data-active="Y"] {
-      border-color: rgba(15, 118, 110, 0.4);
-      background: rgba(15, 118, 110, 0.07);
-    }
-
-    .case-combo-row[data-active="N"] {
-      border-color: rgba(179, 40, 33, 0.32);
-      background: rgba(179, 40, 33, 0.05);
-    }
-
-    .case-combo-name {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      font-size: 13px;
-      font-weight: 700;
-    }
-
-    .case-dot {
-      width: 9px;
-      height: 9px;
-      flex: 0 0 auto;
-      border-radius: 50%;
-      background: rgba(20, 33, 61, 0.22);
-      transition: background 160ms ease, box-shadow 160ms ease;
-    }
-
-    .case-combo-row[data-active="Y"] .case-dot {
-      background: var(--accent);
-      box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.16);
-    }
-
-    .case-combo-row[data-active="N"] .case-dot {
-      background: var(--error);
-      box-shadow: 0 0 0 3px rgba(179, 40, 33, 0.14);
-    }
-
-    .seg {
-      display: inline-flex;
-      gap: 3px;
-      padding: 3px;
-      border: 1px solid rgba(20, 33, 61, 0.07);
-      border-radius: 11px;
-      background: rgba(20, 33, 61, 0.05);
-    }
-
-    .seg button {
-      padding: 5px 11px;
-      border: 0;
-      border-radius: 8px;
-      background: transparent;
-      box-shadow: none;
-      color: var(--muted);
-      font-size: 12px;
-      font-weight: 700;
-      transition: background 140ms ease, color 140ms ease, transform 140ms ease;
-    }
-
-    .seg button:hover:not(:disabled) {
-      transform: none;
-      border-color: transparent;
-      box-shadow: none;
-      color: var(--ink);
-    }
-
-    .seg button:active:not(:disabled) {
-      transform: scale(0.94);
-    }
-
-    .seg button[aria-pressed="true"] {
-      background: #fff;
-      color: var(--ink);
-      box-shadow: 0 2px 6px rgba(20, 33, 61, 0.12);
-    }
-
-    .seg button.is-yes[aria-pressed="true"] {
-      color: #0b5d57;
-    }
-
-    .seg button.is-no[aria-pressed="true"] {
-      color: #8a241d;
-    }
-
-    @media (max-width: 1240px) {
-      .tabs {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-      }
-
-      .filter-layout,
-      .utility-layout {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    @media (max-width: 900px) {
-      .shell {
-        width: 100%;
-        padding: 10px 10px 24px;
-      }
-
-      .hero,
-      .panel {
-        border-radius: 20px;
-        padding: 18px;
-      }
-
-      .tabs,
-      .grid,
-      .metrics,
-      .filter-grid {
-        grid-template-columns: 1fr;
-      }
-
-      .group-fields-block,
-      .group-field-row select {
-        min-width: 0;
-        width: 100%;
-      }
-    }
-  </style>
+  <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <main class="shell">
     <header class="hero">
-      <h1>toolReadJson Control Desk</h1>
-      <p>Chạy pipeline, theo dõi trạng thái, lọc dữ liệu, group theo nhiều field và xuất Excel ngay trên một giao diện.</p>
+      <h1>Thần đèn EDI</h1>
+      <p>Ước data gì có data đó. Nơi chỉ cần ước là có data để test</p>
       <div class="hero-meta">
         <span class="summary-chip">Active job: <b id="active-job-id">none</b></span>
         <span id="job-status" class="status-pill">Chưa chạy</span>
@@ -1295,12 +30,13 @@
       <button class="tab-btn" data-tab="results" type="button"><span class="tab-step">04</span><span>Kết Quả</span></button>
       <button class="tab-btn" data-tab="history" type="button"><span class="tab-step">05</span><span>Lịch Sử</span></button>
       <button class="tab-btn" data-tab="utility" type="button"><span class="tab-step">06</span><span>Đa Dụng</span></button>
+      <button class="tab-btn" data-tab="testcases" type="button"><span class="tab-step">07</span><span>Tìm Case Test</span></button>
     </nav>
 
     <section class="panel active" id="tab-run">
       <div class="section-header">
         <div>
-          <h2>Khởi tạo phiên xử lý</h2>
+          <h2>Kiếm data</h2>
           <p>Chọn môi trường, office, khoảng ngày và source cần đọc.</p>
         </div>
         <span class="section-tag">Step 1</span>
@@ -1329,7 +65,7 @@
           </div>
         </div>
 
-        <div class="field" style="margin-top: 14px;">
+        <div class="field mt-14">
           <label>Nguồn dữ liệu</label>
           <div class="sources">
             <label><input type="checkbox" value="FRT" checked /> FRT</label>
@@ -1340,25 +76,69 @@
         </div>
       </form>
 
-      <div id="run-msg" class="status-box status-warn" style="margin-top: 16px;">Sẵn sàng nhận job mới.</div>
+      <div id="run-msg" class="status-box status-warn mt-16">Sẵn sàng nhận job mới.</div>
     </section>
 
     <section class="panel" id="tab-progress">
       <div class="section-header">
         <div>
-          <h2>Theo dõi tiến độ</h2>
-          <p>Trạng thái, số task, latency, error rate và log xử lý hiện tại.</p>
+          <h2>Quản lý batch</h2>
+          <p>Hàng chờ xử lý lần lượt với 1 worker. Chọn batch để xem tiến độ và log riêng.</p>
         </div>
         <span class="section-tag">Step 2</span>
       </div>
 
+      <div id="batch-summary" class="stats-strip" aria-live="polite"></div>
+      <div class="toolbar">
+        <select id="batch-status-filter" aria-label="Lọc trạng thái batch">
+          <option value="active">Đang chờ / đang chạy</option>
+          <option value="all">Tất cả</option>
+          <option value="pending">Đang chờ</option>
+          <option value="running">Đang xử lý / đang dừng</option>
+          <option value="failed">Thất bại</option>
+          <option value="canceled">Đã hủy</option>
+          <option value="succeeded">Hoàn tất</option>
+        </select>
+        <input id="batch-search" aria-label="Tìm batch" placeholder="Tìm mã batch, office, môi trường..." />
+        <button id="btn-batches-refresh" type="button">Làm mới</button>
+        <span id="batch-refresh-time" class="muted" role="status">Tự cập nhật khi có batch đang hoạt động</span>
+      </div>
+      <div id="batch-feedback" class="status-box status-warn" role="status" hidden></div>
+      <div class="table-wrap batch-table-wrap" tabindex="0" role="region" aria-label="Danh sách batch">
+        <table id="batch-table"></table>
+      </div>
+      <div class="batch-detail-header">
+        <div><h3 id="batch-detail-title">Chưa chọn batch</h3><p id="batch-detail-meta" class="muted">Chọn Xem tiến độ / log ở danh sách phía trên.</p></div>
+        <div class="toolbar">
+          <button id="btn-batch-cancel" type="button" disabled>Hủy batch</button>
+          <button id="btn-batch-retry" type="button" disabled>Chạy lại</button>
+          <button id="btn-batch-results" type="button" disabled>Mở kết quả</button>
+        </div>
+      </div>
+      <div id="batch-detail-message" class="status-box status-warn" role="status">Chưa có batch đang mở.</div>
+      <progress id="batch-progress" max="100" value="0" aria-label="Tiến độ lấy dữ liệu"></progress>
+      <p id="batch-progress-label" class="muted">Chưa có tiến độ</p>
       <div class="metrics">
         <div class="card"><div class="k">Tasks</div><div id="m-tasks" class="v">0 / 0</div></div>
         <div class="card"><div class="k">Units</div><div id="m-units" class="v">0 / 0</div></div>
         <div class="card"><div class="k">P95 latency</div><div id="m-p95" class="v">0 ms</div></div>
         <div class="card"><div class="k">Error rate</div><div id="m-err" class="v">0%</div></div>
       </div>
-      <div id="logs" class="logs"></div>
+      <div class="stats-strip">
+        <span id="m-rows" class="summary-chip">Dòng nhận: 0</span>
+        <span id="m-parts" class="summary-chip">Phần đã ghi: 0</span>
+        <span id="m-elapsed" class="summary-chip">Thời gian chạy: 0s</span>
+        <span id="m-activity" class="summary-chip">Chưa có hoạt động</span>
+      </div>
+      <div class="toolbar mt-12">
+        <input id="log-search" aria-label="Lọc nội dung log" placeholder="Tìm nội dung log..." />
+        <select id="log-level" aria-label="Lọc loại log"><option value="all">Tất cả log</option><option value="error">Lỗi / cảnh báo</option></select>
+        <label><input id="log-follow" type="checkbox" checked /> Tự cuộn</label>
+        <button id="btn-log-pause" type="button">Tạm dừng xem log</button>
+        <button id="btn-log-download" type="button" disabled>Tải toàn bộ log</button>
+      </div>
+      <p id="log-note" class="muted">Log được lưu theo từng batch.</p>
+      <div id="logs" class="logs" tabindex="0" role="region" aria-label="Log batch"></div>
     </section>
 
     <section class="panel" id="tab-filter">
@@ -1429,7 +209,7 @@
             <div id="builder-clauses" class="builder-list"></div>
             <label class="muted" for="builder-preview">Builder Preview</label>
             <textarea id="builder-preview" class="expr-box" readonly></textarea>
-            <div class="toolbar" style="margin-top: 10px;">
+            <div class="toolbar mt-10">
               <button id="btn-builder-remove-last" type="button">Bỏ điều kiện cuối</button>
               <button id="btn-builder-clear" type="button">Xóa Builder</button>
               <button id="btn-builder-copy" type="button">Đưa sang Raw</button>
@@ -1439,7 +219,7 @@
           <div id="filter-raw-panel" class="filter-mode">
             <label class="muted" for="filter-expression">Raw Expression</label>
             <textarea id="filter-expression" class="expr-box" placeholder="Ví dụ: MIG_FLG != X AND NOT (SUBPROCESS LIKE MR%)"></textarea>
-            <div class="toolbar" style="margin-top: 10px;">
+            <div class="toolbar mt-10">
               <button id="btn-raw-use-preview" type="button">Dùng preview từ Builder</button>
             </div>
           </div>
@@ -1457,7 +237,7 @@
 
           <div id="filter-feedback" class="status-box status-warn">Chưa có filter được áp dụng.</div>
 
-          <div class="toolbar muted" style="margin-top: 12px;">
+          <div class="toolbar muted mt-12">
             <span>Biểu thức đang áp dụng:</span>
             <span id="filter-applied-expression" class="code-inline">(none)</span>
           </div>
@@ -1479,12 +259,14 @@
                 <button id="btn-group-field-add" type="button">+ Thêm group field</button>
               </div>
 
-              <div class="field" style="flex: 1 1 220px;">
-                <label for="group-distinct-field">Distinct field</label>
-                <select id="group-distinct-field"><option value="">Distinct field</option></select>
+              <div class="group-fields-block">
+                <label class="muted">Distinct fields</label>
+                <div id="group-distinct-fields-container" class="group-fields-container"></div>
+                <button id="btn-group-distinct-add" type="button">+ Thêm distinct field</button>
+                <span class="muted">Đếm các tổ hợp giá trị khác nhau của những field đã chọn.</span>
               </div>
 
-              <div class="field" style="flex: 0 1 180px;">
+              <div class="field field-narrow">
                 <label for="group-min-distinct">Minimum distinct</label>
                 <input id="group-min-distinct" type="number" min="2" value="2" />
               </div>
@@ -1509,7 +291,7 @@
           <p>Kết hợp nhiều case trên sheet <span class="code-inline">all_cases</span>. Ví dụ: vừa Group vừa Split. Bấm Áp dụng sẽ tự chuyển sang sheet <span class="code-inline">all_cases</span> và lọc.</p>
 
           <div class="toolbar">
-            <div class="field" style="flex: 0 1 200px;">
+            <div class="field field-medium">
               <label for="case-combo-op">Cách kết hợp</label>
               <select id="case-combo-op">
                 <option value="AND">Thỏa TẤT CẢ (AND)</option>
@@ -1520,12 +302,12 @@
 
           <div id="case-combo-grid" class="group-fields-container"></div>
 
-          <div class="toolbar" style="margin-top: 10px;">
+          <div class="toolbar mt-10">
             <button class="primary" id="btn-case-combo-apply" type="button">Áp dụng bộ case</button>
             <button id="btn-case-combo-reset" type="button">Bỏ chọn</button>
           </div>
 
-          <div class="toolbar muted" style="margin-top: 8px;">
+          <div class="toolbar muted mt-8">
             <span>Biểu thức sẽ tạo:</span>
             <span id="case-combo-preview" class="code-inline">(chưa chọn)</span>
           </div>
@@ -1536,6 +318,111 @@
           </ul>
         </div>
       </div>
+    </section>
+
+    <section class="panel test-workspace" id="tab-testcases" aria-labelledby="test-case-title">
+      <header class="test-heading">
+        <div>
+          <span class="test-eyebrow">07 / Dữ liệu kiểm thử</span>
+          <h2 id="test-case-title">Đúng case. Đủ dữ liệu.</h2>
+          <p>Tìm vài bộ dữ liệu đúng yêu cầu, sẵn sàng cho lần test tiếp theo.</p>
+        </div>
+        <span class="test-context"><span aria-hidden="true"></span><span id="test-case-job-context">Chưa mở job</span></span>
+      </header>
+
+      <div class="test-compose">
+        <div class="test-requirements">
+          <div class="test-block-heading">
+            <h3>Yêu cầu dữ liệu</h3>
+            <span>1 dòng / loại / bộ</span>
+          </div>
+          <div class="test-source-grid">
+            <div class="test-field">
+              <label for="test-case-sheet">Sheet dữ liệu</label>
+              <select id="test-case-sheet"><option value="">Mở job đã hoàn tất</option></select>
+            </div>
+            <div class="test-field">
+              <label for="test-case-type-field">Field phân loại</label>
+              <select id="test-case-type-field" disabled><option value="SUBPROCESS">SUBPROCESS</option></select>
+            </div>
+          </div>
+          <div class="test-request-grid">
+            <div class="test-field">
+              <span id="test-case-types-label" class="test-field-label">Các loại cần có trong mỗi bộ</span>
+              <div id="test-case-types" class="test-type-options" role="group" tabindex="-1" aria-labelledby="test-case-types-label" aria-describedby="test-case-types-help test-case-types-error" aria-busy="false"><span class="test-field-help">Mở job để chọn SUBPROCESS.</span></div>
+              <span class="test-field-help" id="test-case-types-help">Chọn tối đa 20 loại từ SUBPROCESS của sheet.</span>
+              <button id="btn-test-case-retry-types" class="test-text-button" type="button" hidden>Tải lại danh sách loại</button>
+              <span class="test-field-error" id="test-case-types-error" hidden></span>
+            </div>
+            <div class="test-field">
+              <label for="test-case-count">Số bộ cần lấy</label>
+              <div class="test-count-input"><input id="test-case-count" type="number" min="1" max="100" step="1" value="3" aria-describedby="test-case-count-help test-case-count-error" /><span aria-hidden="true">bộ</span></div>
+              <span class="test-field-help" id="test-case-count-help">Từ 1 đến 100 bộ.</span>
+              <span class="test-field-error" id="test-case-count-error" hidden></span>
+            </div>
+          </div>
+          <section class="test-conditions" aria-labelledby="test-case-conditions-title">
+            <div class="test-block-heading">
+              <h3 id="test-case-conditions-title">Điều kiện bổ sung <span>Tùy chọn</span></h3>
+              <button id="btn-test-case-copy-filter" class="test-text-button" type="button">Lấy từ Lọc Case <span aria-hidden="true">↗</span></button>
+            </div>
+            <label class="test-visually-hidden" for="test-case-expression">Biểu thức điều kiện bổ sung</label>
+            <textarea id="test-case-expression" rows="3" spellcheck="false" placeholder="Ví dụ: MIG_FLG != 'X' AND INV_ISS_CURR_CD = 'USD'" aria-describedby="test-case-expression-help"></textarea>
+            <div class="test-condition-footer">
+              <span id="test-case-group-context">Không áp Group condition.</span>
+              <button id="btn-test-case-clear-filter" class="test-text-button" type="button">Xóa điều kiện</button>
+            </div>
+            <p id="test-case-expression-help">Điều kiện áp cho từng dòng trước khi tìm bộ. Khớp loại chính xác, không phân biệt hoa/thường.</p>
+          </section>
+        </div>
+
+        <aside class="test-recipe" aria-label="Xem nhanh yêu cầu">
+          <span class="test-eyebrow">Bộ dữ liệu của bạn</span>
+          <div class="test-recipe-quantity"><strong id="test-case-preview-count">3</strong><span>bộ cần tìm</span></div>
+          <div id="test-case-type-preview" class="test-type-preview" aria-label="Các loại yêu cầu"><span>Chưa chọn loại</span></div>
+          <p class="test-recipe-estimate" id="test-case-preview-estimate">Chọn các loại dữ liệu cần có.</p>
+          <div class="test-priority">
+            <h3>Ưu tiên ghép dữ liệu</h3>
+            <ol>
+              <li><span>01</span><div><strong>Cùng INV + BL</strong><p>Một invoice có đủ các loại.</p></div></li>
+              <li><span>02</span><div><strong>Cùng BL</strong><p>Bổ sung từ các invoice trong BL.</p></div></li>
+              <li><span>03</span><div><strong>Ghép thêm BL</strong><p>Chỉ lấy các loại còn thiếu.</p></div></li>
+            </ol>
+          </div>
+          <button id="btn-test-case-search" class="test-search-button" type="button" disabled><span>Tìm case test</span><span aria-hidden="true">→</span></button>
+          <div id="test-case-run" class="test-case-run" hidden>
+            <span id="test-case-run-count"></span>
+            <button id="btn-test-case-reset-run" class="test-text-button" type="button">Bắt đầu lượt mới</button>
+          </div>
+          <p class="test-recipe-note">Mỗi BL chỉ dùng trong một bộ.<br />Chỉ tính bộ đủ tất cả loại yêu cầu.</p>
+        </aside>
+      </div>
+
+      <section class="test-results" id="test-case-results" aria-labelledby="test-case-results-title" aria-busy="false">
+        <header class="test-results-heading">
+          <div><span class="test-eyebrow">Kết quả chọn mẫu</span><h3 id="test-case-results-title">Bộ dữ liệu test</h3></div>
+          <button id="btn-test-case-download" class="test-export-button" type="button" disabled><span aria-hidden="true">↓</span> Tải CSV lần tìm này</button>
+        </header>
+        <dl class="test-result-metrics" aria-label="Tổng quan kết quả">
+          <div><dt>Bộ hoàn chỉnh</dt><dd id="test-case-stat-found">—</dd></div>
+          <div><dt>Dòng dữ liệu</dt><dd id="test-case-stat-rows">—</dd></div>
+          <div><dt>Bộ ghép nhiều BL</dt><dd id="test-case-stat-mixed">—</dd></div>
+        </dl>
+        <div id="test-case-feedback" class="status-box status-warn" role="status" aria-live="polite">Mở job đã hoàn tất rồi nhập yêu cầu cần test.</div>
+        <div class="test-empty" id="test-case-empty">
+          <div class="test-empty-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+          <h4 id="test-case-empty-title">Bắt đầu với một bộ yêu cầu</h4>
+          <p id="test-case-empty-description">Mở job đã hoàn tất, chọn loại dữ liệu và số bộ bạn cần. Các case phù hợp sẽ xuất hiện tại đây.</p>
+          <button class="test-text-button" id="btn-test-case-history" type="button">Mở lịch sử job <span aria-hidden="true">→</span></button>
+        </div>
+        <div id="test-case-loading" class="test-loading" hidden aria-hidden="true"><span></span><span></span><span></span></div>
+        <div id="test-case-tables" hidden>
+          <div class="test-table-heading"><h4>Các bộ đã chọn</h4><span>INV, BL và cách ghép từng bộ</span></div>
+          <div class="table-wrap test-summary-wrap" tabindex="0" role="region" aria-label="Tổng hợp các bộ test"><table id="test-case-summary" aria-label="Tổng hợp các bộ test"></table></div>
+          <div class="test-table-heading"><h4>Dòng dữ liệu chi tiết</h4><span>Giữ nguyên dữ liệu gốc · gắn số bộ để đối chiếu</span></div>
+          <div class="table-wrap test-detail-wrap" tabindex="0" role="region" aria-label="Các dòng dữ liệu test"><table id="test-case-rows" aria-label="Các dòng dữ liệu test"></table></div>
+        </div>
+      </section>
     </section>
 
     <section class="panel" id="tab-results">
@@ -1575,7 +462,7 @@
         </div>
       </div>
 
-      <div class="stats-strip" style="margin-bottom: 12px;">
+      <div class="stats-strip mb-12">
         <span id="results-total" class="summary-chip">Tổng dòng: 0</span>
         <span id="results-filtered" class="summary-chip">Sau filter: 0</span>
         <span id="results-range" class="summary-chip">Đang hiển thị: 0-0</span>
@@ -1583,11 +470,11 @@
 
       <div id="results-msg" class="status-box status-warn">Chưa có dữ liệu để hiển thị.</div>
 
-      <div class="table-wrap" style="margin-top: 14px;">
+      <div class="table-wrap mt-14">
         <table id="results-table"></table>
       </div>
 
-      <div class="toolbar" style="margin-top: 12px;">
+      <div class="toolbar mt-12">
         <button id="btn-prev" type="button" disabled>Trang trước</button>
         <span id="page-label" class="muted">trang 1 / 1</span>
         <button id="btn-next" type="button" disabled>Trang sau</button>
@@ -1633,7 +520,7 @@
               <button id="btn-utility-distinct-clear" type="button">Xóa</button>
             </div>
             <textarea id="utility-distinct-input" class="expr-box" placeholder="HKGM250007494&#10;HKGM250007502&#10;HKGM250003539"></textarea>
-            <div class="stats-strip" style="margin-top: 10px;">
+            <div class="stats-strip mt-10">
               <span id="utility-distinct-total" class="summary-chip">Input items: 0</span>
               <span id="utility-distinct-unique" class="summary-chip">Distinct items: 0</span>
             </div>
@@ -1642,7 +529,7 @@
           <div class="utility-card">
             <h3>Kết quả Distinct</h3>
             <div id="utility-feedback" class="status-box status-warn">Dán dữ liệu rồi bấm Distinct.</div>
-            <textarea id="utility-distinct-output" class="expr-box" readonly style="margin-top: 12px;"></textarea>
+            <textarea id="utility-distinct-output" class="expr-box mt-12" readonly></textarea>
           </div>
 
           <div class="utility-card utility-lookup-form">
@@ -1708,7 +595,8 @@
       filter: document.getElementById("tab-filter"),
       results: document.getElementById("tab-results"),
       history: document.getElementById("tab-history"),
-      utility: document.getElementById("tab-utility")
+      utility: document.getElementById("tab-utility"),
+      testcases: document.getElementById("tab-testcases")
     };
 
     function defaultFilterState() {
@@ -1725,7 +613,7 @@
       return {
         enabled: false,
         groupFields: ["INV_NO"],
-        distinctField: "CURR",
+        distinctFields: ["CURR"],
         minDistinct: 2,
         applied: null,
         search: ""
@@ -1740,6 +628,14 @@
       logOffset: 0,
       logLines: [],
       pollHandle: null,
+      pollVersion: 0,
+      batches: [],
+      batchLoading: false,
+      batchPollHandle: null,
+      batchRefreshRequested: false,
+      batchMutationVersion: 0,
+      logPaused: false,
+      activeJob: null,
       page: 1,
       pageSize: 100,
       resultsView: "rows",
@@ -1751,6 +647,7 @@
       availableColumns: [],
       filter: defaultFilterState(),
       grouping: defaultGroupingState(),
+      testCases: { result: null, grouping: null, requestId: 0, selectedTypes: [], typesStatus: "idle", typesKey: "", typesRequestId: 0, typesInitialized: false, runs: new Map() },
       utilityLookup: {
         lastQuery: null,
         lastResult: null
@@ -1841,6 +738,7 @@
     function activateTab(tabName) {
       tabs.forEach(button => button.classList.toggle("active", button.dataset.tab === tabName));
       Object.entries(panels).forEach(([name, panel]) => panel.classList.toggle("active", name === tabName));
+      if (tabName === "progress") loadBatches();
     }
 
     function setStatusPill(status) {
@@ -1851,11 +749,13 @@
         pending: "Đang chờ",
         running: "Đang xử lý",
         succeeded: "Hoàn tất",
-        failed: "Thất bại"
+        failed: "Thất bại",
+        canceling: "Đang dừng",
+        canceled: "Đã hủy"
       };
       element.textContent = labels[status] || status || "Chưa chạy";
       element.className = "status-pill";
-      if (status === "running" || status === "queued" || status === "pending") element.classList.add("status-running");
+      if (["running", "queued", "pending", "canceling"].includes(status)) element.classList.add("status-running");
       if (status === "succeeded") element.classList.add("status-succeeded");
       if (status === "failed") element.classList.add("status-failed");
     }
@@ -1907,12 +807,27 @@
       );
     }
 
+    function getConfigDistinctFields(config) {
+      if (!config) return [];
+      return normalizeGroupFields(config.distinctFields || config.distinct_fields || config.distinctField || config.distinct_field || []);
+    }
+
+    function getDraftDistinctFields() {
+      return normalizeGroupFields(distinctFieldSelects().map(select => select.value));
+    }
+
+    function distinctFieldSelects() {
+      return [...document.querySelectorAll("#group-distinct-fields-container .distinct-by-field")];
+    }
+
     function buildGroupingPayload(config) {
       const groupFields = getConfigGroupFields(config);
+      const distinctFields = getConfigDistinctFields(config);
       return {
         group_fields: groupFields,
         group_field: groupFields[0] || "",
-        distinct_field: config?.distinctField || config?.distinct_field || "",
+        distinct_field: distinctFields[0] || "",
+        distinct_fields: distinctFields,
         min_distinct: config?.minDistinct || config?.min_distinct || 2
       };
     }
@@ -1924,15 +839,16 @@
       payload.group_fields.forEach(field => query.append("group_fields", field));
       query.set("group_field", payload.group_field);
       query.set("distinct_field", payload.distinct_field);
+      payload.distinct_fields.forEach(field => query.append("distinct_fields", field));
       query.set("min_distinct", String(payload.min_distinct));
     }
 
     function describeGroupingConfig(config) {
       if (!config) return "(none)";
       const fields = getConfigGroupFields(config);
-      const distinct = config.distinctField || config.distinct_field || "";
+      const distinct = getConfigDistinctFields(config).join(" + ");
       const minDistinct = config.minDistinct || config.min_distinct || 2;
-      return `${fields.join(" + ")} -> ${distinct}, min distinct = ${formatNumber(minDistinct)}`;
+      return `${fields.join(" + ")} -> tổ hợp (${distinct}), min distinct = ${formatNumber(minDistinct)}`;
     }
 
     function syncAppliedFilterState() {
@@ -2057,9 +973,13 @@
           method: "POST",
           body: JSON.stringify(payload)
         });
+        trackBatch({...output, payload});
         state.activeJobId = output.job_id;
+        state.activeJob = null;
+        try { localStorage.setItem("toolreadjson.activeJobId", state.activeJobId); } catch (_) {}
         state.logOffset = 0;
         state.sheetItems = [];
+        resetTestCaseSearch();
         resetFilterState();
         resetResultCaches();
         clearUtilityLookup();
@@ -2074,6 +994,146 @@
       }
     }
 
+    function batchStatusLabel(status) {
+      return ({pending: "Đang chờ", queued: "Đang chờ", running: "Đang xử lý", canceling: "Đang dừng", succeeded: "Hoàn tất", failed: "Thất bại", canceled: "Đã hủy"})[status] || status;
+    }
+
+    function durationLabel(seconds) {
+      const value = Math.max(0, Math.floor(Number(seconds) || 0));
+      return value >= 60 ? `${Math.floor(value / 60)}m ${value % 60}s` : `${value}s`;
+    }
+
+    function renderBatches() {
+      const status = document.getElementById("batch-status-filter").value;
+      const search = document.getElementById("batch-search").value.trim().toLowerCase();
+      const active = ["pending", "queued", "running", "canceling"];
+      const items = state.batches.filter(job => {
+        const matchesStatus = status === "all" || (status === "active" ? active.includes(job.status) : status === "running" ? ["running", "canceling"].includes(job.status) : job.status === status);
+        return matchesStatus && `${job.job_id} ${Object.values(job.payload || {}).join(" ")}`.toLowerCase().includes(search);
+      }).sort((a, b) => {
+        const rank = job => ["running", "canceling"].includes(job.status) ? 0 : job.status === "pending" ? 1 : 2;
+        return rank(a) - rank(b) || (a.queue_position && b.queue_position ? a.queue_position - b.queue_position : 0);
+      });
+      document.getElementById("batch-table").innerHTML = `<thead><tr><th>Batch / Tạo lúc</th><th>Phạm vi</th><th>Trạng thái</th><th>Tiến độ lấy dữ liệu</th><th>Thời gian</th><th>Thao tác</th></tr></thead><tbody>${items.length ? items.map(job => {
+        const payload = job.payload || {};
+        const progress = job.progress || {};
+        const id = escapeAttr(job.job_id);
+        const cancelable = ["pending", "queued", "running"].includes(job.status);
+        return `<tr class="${job.job_id === state.activeJobId ? "batch-selected" : ""}"><td><strong>${escapeHtml(job.job_id)}</strong><br><small>${escapeHtml(formatVietnamDateTime(job.created_at))}</small></td><td>${escapeHtml(payload.office_code)} · ${escapeHtml(payload.env)}<br><small>${escapeHtml(payload.from_date)} → ${escapeHtml(payload.to_date)}<br>${escapeHtml((payload.source_types || []).join(", "))}</small></td><td><span class="status-pill status-${escapeAttr(job.status)}">${escapeHtml(batchStatusLabel(job.status))}</span>${job.queue_position ? `<br><small>Vị trí #${job.queue_position}</small>` : ""}<br><small>${escapeHtml(progress.stage || "")}</small></td><td>${formatNumber(progress.tasks_done)} / ${formatNumber(progress.tasks_total)} tasks<br><small>${formatNumber(progress.rows_received)} dòng</small></td><td>${job.started_at ? `Chạy ${durationLabel(job.elapsed_seconds)}` : `Chờ ${durationLabel(job.waiting_seconds)}`}</td><td><div class="batch-actions"><button type="button" data-monitor-job="${id}">Xem tiến độ / log</button>${cancelable ? `<button type="button" data-batch-action="cancel" data-job-id="${id}">${job.status === "running" ? "Dừng" : "Hủy"}</button>` : ""}${["failed", "canceled"].includes(job.status) ? `<button type="button" data-batch-action="retry" data-job-id="${id}">Chạy lại</button>` : ""}${job.status === "succeeded" ? `<button type="button" data-batch-results="${id}">Kết quả</button>` : ""}</div></td></tr>`;
+      }).join("") : '<tr><td colspan="6">Không có batch khớp bộ lọc. Chọn “Tất cả” để xem các batch gần đây.</td></tr>'}</tbody>`;
+    }
+
+    function isActiveBatch(job) {
+      return ["pending", "queued", "running", "canceling"].includes(job?.status);
+    }
+
+    function scheduleBatchRefresh() {
+      clearTimeout(state.batchPollHandle);
+      state.batchPollHandle = null;
+      if (state.batches.some(isActiveBatch)) {
+        state.batchPollHandle = setTimeout(loadBatches, 2000);
+      }
+    }
+
+    function trackBatch(job) {
+      ++state.batchMutationVersion;
+      const index = state.batches.findIndex(item => item.job_id === job.job_id);
+      if (index < 0) state.batches.unshift(job);
+      else state.batches[index] = {...state.batches[index], ...job};
+      scheduleBatchRefresh();
+    }
+
+    async function loadBatches() {
+      if (state.batchLoading) {
+        state.batchRefreshRequested = true;
+        return;
+      }
+      clearTimeout(state.batchPollHandle);
+      state.batchPollHandle = null;
+      state.batchLoading = true;
+      const mutationVersion = state.batchMutationVersion;
+      try {
+        const output = await api("/api/v1/jobs");
+        if (mutationVersion !== state.batchMutationVersion) {
+          state.batchRefreshRequested = true;
+          return;
+        }
+        state.batches = output.items || [];
+        const summary = output.summary || {};
+        document.getElementById("batch-summary").innerHTML = ["pending", "running", "canceling", "failed", "canceled", "succeeded"].map(status => `<span class="summary-chip">${batchStatusLabel(status)}: ${formatNumber(summary[status])}</span>`).join("");
+        renderBatches();
+        document.getElementById("batch-refresh-time").textContent = `Cập nhật ${new Date().toLocaleTimeString("vi-VN")} · ${state.batches.some(isActiveBatch) ? "mỗi 2 giây" : "Không có batch hoạt động · đã dừng tự cập nhật"}`;
+      } catch (error) {
+        document.getElementById("batch-refresh-time").textContent = `Không thể cập nhật: ${error.message}. ${state.batches.some(isActiveBatch) ? "Đang thử lại..." : "Bấm Làm mới để thử lại."}`;
+      } finally {
+        state.batchLoading = false;
+        if (state.batchRefreshRequested) {
+          state.batchRefreshRequested = false;
+          await loadBatches();
+        } else {
+          scheduleBatchRefresh();
+        }
+      }
+    }
+
+    async function batchAction(jobId, action, button) {
+      if (!jobId) return;
+      if (button) button.disabled = true;
+      try {
+        const result = await api(`/api/v1/jobs/${encodeURIComponent(jobId)}/${action}`, {method: "POST"});
+        trackBatch(result);
+        document.getElementById("batch-feedback").hidden = false;
+        setBox("batch-feedback", action === "retry" ? `Đã tạo batch chạy lại: ${result.job_id}` : result.status === "canceling" ? "Đã yêu cầu dừng. Batch vẫn giữ worker đến khi dừng an toàn." : "Đã hủy batch trong hàng chờ.", "ok");
+        await loadBatches();
+        if (action === "retry") await openJob(result.job_id, "progress");
+        else if (state.activeJobId === jobId) await pollJob();
+      } catch (error) {
+        document.getElementById("batch-feedback").hidden = false;
+        setBox("batch-feedback", error.message, "error");
+      } finally {
+        if (button) button.disabled = false;
+        if (state.activeJob) renderBatchDetail(state.activeJob);
+      }
+    }
+
+    function renderBatchDetail(job) {
+      const payload = job.payload || {};
+      const progress = job.progress || {};
+      document.getElementById("batch-detail-title").textContent = `Batch ${job.job_id} · ${batchStatusLabel(job.status)}`;
+      document.getElementById("batch-detail-meta").textContent = `${payload.office_code || ""} · ${payload.env || ""} · ${payload.from_date || ""} → ${payload.to_date || ""} · ${(payload.source_types || []).join(", ")} | Bắt đầu: ${formatVietnamDateTime(job.started_at) || "chưa chạy"} | Kết thúc: ${formatVietnamDateTime(job.finished_at) || "—"}`;
+      const cancel = document.getElementById("btn-batch-cancel");
+      cancel.disabled = !["pending", "queued", "running"].includes(job.status);
+      cancel.textContent = job.status === "running" ? "Dừng batch" : job.status === "canceling" ? "Đang dừng..." : "Hủy batch";
+      document.getElementById("btn-batch-retry").disabled = !["failed", "canceled"].includes(job.status);
+      document.getElementById("btn-batch-results").disabled = job.status !== "succeeded";
+      document.getElementById("btn-log-download").disabled = false;
+      let message = progress.stage || batchStatusLabel(job.status);
+      if (job.queue_position) message = `Đang chờ ở vị trí #${job.queue_position}. Chạy lần lượt khi worker rảnh.`;
+      if (job.status === "canceling") message = "Đang dừng an toàn. Thao tác gộp/ghi dữ liệu hoặc request ở chế độ legacy có thể cần thời gian kết thúc.";
+      if (job.error) message = job.error;
+      setBox("batch-detail-message", message, job.status === "failed" ? "error" : job.status === "succeeded" ? "ok" : "warn");
+      const bar = document.getElementById("batch-progress");
+      const percent = job.status === "succeeded" ? 100 : progress.units_total ? Math.min(100, Math.round(100 * (progress.units_done || 0) / progress.units_total)) : null;
+      if (percent === null && ["running", "canceling"].includes(job.status)) bar.removeAttribute("value");
+      else bar.value = percent || 0;
+      document.getElementById("batch-progress-label").textContent = percent === null ? "Chưa có tổng khối lượng xử lý." : `Tiến độ lấy dữ liệu: ${percent}%${percent === 100 && job.status !== "succeeded" ? " · Xem trạng thái gộp / phân loại / lưu kết quả phía trên." : ""}`;
+      document.getElementById("m-rows").textContent = `Dòng nhận: ${formatNumber(progress.rows_received)}`;
+      document.getElementById("m-parts").textContent = `Phần đã ghi: ${formatNumber(progress.parts_written)}`;
+      document.getElementById("m-elapsed").textContent = `Thời gian chạy: ${durationLabel(job.elapsed_seconds)}`;
+      document.getElementById("m-activity").textContent = `Hoạt động cuối: ${formatVietnamDateTime(progress.last_activity_at) || "chưa có"}`;
+    }
+
+    function renderLogs() {
+      const search = document.getElementById("log-search").value.toLowerCase();
+      const errorsOnly = document.getElementById("log-level").value === "error";
+      const box = document.getElementById("logs");
+      const follow = document.getElementById("log-follow").checked && box.scrollHeight - box.scrollTop - box.clientHeight < 48;
+      const lines = state.logLines.filter(line => line.toLowerCase().includes(search) && (!errorsOnly || /\b(err|error|warn|failed|fail|exception|timeout)\b|\b[45]\d\d\b/i.test(line)));
+      box.textContent = lines.join("\n");
+      if (follow) box.scrollTop = box.scrollHeight;
+      document.getElementById("log-note").textContent = `${state.logPaused ? "Đã tạm dừng xem log. Batch tiếp tục chạy. " : ""}Hiển thị ${lines.length} / ${state.logLines.length} dòng gần nhất (tối đa ${MAX_LOG_LINES}). Tải toàn bộ log để xem đầy đủ.`;
+    }
+
     function clearLogs() {
       state.logLines = [];
       document.getElementById("logs").textContent = "";
@@ -2083,67 +1143,66 @@
     // giới hạn số dòng, và chỉ tự cuộn xuống khi người dùng đang bám đáy (để còn cuộn lên đọc).
     function appendLogLines(lines) {
       if (!lines || !lines.length) return;
-      const box = document.getElementById("logs");
-      const stickToBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
-
       state.logLines.push(...lines);
-      if (state.logLines.length > MAX_LOG_LINES) {
-        state.logLines = state.logLines.slice(-MAX_LOG_LINES);
-        box.textContent = state.logLines.join("\n");
-      } else {
-        box.append(`${box.textContent ? "\n" : ""}${lines.join("\n")}`);
-      }
-
-      if (stickToBottom) box.scrollTop = box.scrollHeight;
+      state.logLines = state.logLines.slice(-MAX_LOG_LINES);
+      renderLogs();
     }
 
     async function refreshJobStatus() {
       if (!state.activeJobId) return null;
-      const job = await api(`/api/v1/jobs/${state.activeJobId}`);
+      const jobId = state.activeJobId;
+      const version = state.pollVersion;
+      const cached = state.activeJob;
+      const job = cached?.job_id === jobId && ["succeeded", "failed", "canceled"].includes(cached.status)
+        ? cached
+        : await api(`/api/v1/jobs/${jobId}`);
+      if (jobId !== state.activeJobId || version !== state.pollVersion) return null;
+      const previousStatus = state.activeJob?.status;
+      state.activeJob = job;
+      renderBatchDetail(job);
       setStatusPill(job.status);
       document.getElementById("m-tasks").textContent = `${job.progress?.tasks_done || 0} / ${job.progress?.tasks_total || 0}`;
       document.getElementById("m-units").textContent = `${job.progress?.units_done || 0} / ${job.progress?.units_total || 0}`;
       document.getElementById("m-p95").textContent = `${Math.round(job.progress?.p95_latency_ms || 0)} ms`;
       document.getElementById("m-err").textContent = `${Number(job.progress?.error_rate || 0).toFixed(2)}%`;
 
-      const logs = await api(`/api/v1/jobs/${state.activeJobId}/logs?offset=${state.logOffset}`);
-      if (Array.isArray(logs.logs) && logs.logs.length) {
-        appendLogLines(logs.logs);
+      let hasMoreLogs = false;
+      if (!state.logPaused) {
+        const logs = await api(`/api/v1/jobs/${jobId}/logs?offset=${state.logOffset}`);
+        if (jobId !== state.activeJobId || version !== state.pollVersion) return null;
+        if (Array.isArray(logs.logs) && logs.logs.length) appendLogLines(logs.logs);
+        state.logOffset = logs.next_offset ?? state.logOffset;
+        hasMoreLogs = Boolean(logs.has_more);
       }
-      state.logOffset = logs.next_offset || state.logOffset;
 
-      if (job.status === "succeeded") {
+      if (job.status === "succeeded" && previousStatus !== "succeeded") {
         await loadSheets();
         await loadHistory();
-      } else if (job.status === "failed") {
+      } else if (job.status === "failed" && previousStatus !== "failed") {
         setBox("results-msg", `Job thất bại: ${job.error || "lỗi không xác định"}`, "error");
         await loadHistory();
       }
-      return job;
+      return {...job, hasMoreLogs};
     }
 
     async function pollJob() {
       if (!state.activeJobId) return;
-      if (state.pollHandle) {
-        clearInterval(state.pollHandle);
-        state.pollHandle = null;
-      }
-      const first = await refreshJobStatus().catch(error => {
-        console.error(error);
-        return null;
-      });
-      if (first && ["succeeded", "failed"].includes(first.status)) return;
-      state.pollHandle = setInterval(async () => {
+      clearTimeout(state.pollHandle);
+      const version = ++state.pollVersion;
+      const tick = async () => {
+        if (version !== state.pollVersion) return;
+        let job;
         try {
-          const job = await refreshJobStatus();
-          if (job && ["succeeded", "failed"].includes(job.status)) {
-            clearInterval(state.pollHandle);
-            state.pollHandle = null;
-          }
+          job = await refreshJobStatus();
         } catch (error) {
-          console.error(error);
+          if (version === state.pollVersion) setBox("batch-detail-message", `Không thể cập nhật batch: ${error.message}. ${isActiveBatch(state.activeJob) || state.batches.some(item => item.job_id === state.activeJobId && isActiveBatch(item)) ? "Đang thử lại..." : "Mở lại batch để thử lại."}`, "error");
         }
-      }, 1500);
+        if (version !== state.pollVersion) return;
+        if (!job && !isActiveBatch(state.activeJob) && !state.batches.some(item => item.job_id === state.activeJobId && isActiveBatch(item))) return;
+        if (job && ["succeeded", "failed", "canceled"].includes(job.status) && !job.hasMoreLogs) return;
+        state.pollHandle = setTimeout(tick, job?.hasMoreLogs ? 50 : 1500);
+      };
+      await tick();
     }
 
     function renderSheetOptions(preferredSheet = "") {
@@ -2172,12 +1231,15 @@
         return;
       }
       try {
-        const output = await api(`/api/v1/jobs/${state.activeJobId}/sheets`);
+        const jobId = state.activeJobId;
+        const output = await api(`/api/v1/jobs/${jobId}/sheets`);
+        if (jobId !== state.activeJobId) return;
         state.sheetItems = Array.isArray(output.items)
           ? output.items
           : (output.sheets || []).map(name => ({ name, label: name, total_rows: 0, is_virtual: false, columns: [] }));
         state.allSheetsName = output.all_sheets_name || ALL_SHEETS_FALLBACK;
         renderSheetOptions();
+        syncTestCaseSheets();
         await reconcileAppliedContextForCurrentSheet();
         syncDownloadState();
         if (state.sheetItems.length) await reloadCurrentResultsView();
@@ -2211,20 +1273,20 @@
       return columns.length ? [columns[0]] : [];
     }
 
-    function preferredDistinctField(columns, groupFields) {
+    function preferredDistinctFields(columns, groupFields) {
       const candidates = columns.filter(column => !groupFields.includes(column));
-      if (!candidates.length) return "";
-      if (candidates.includes(state.grouping.distinctField)) return state.grouping.distinctField;
-      if (candidates.includes("CURR")) return "CURR";
-      const currencyLike = candidates.find(column => /CURR/i.test(column));
-      return currencyLike || candidates[0];
+      if (!candidates.length) return [];
+      const current = getConfigDistinctFields(state.grouping).filter(field => candidates.includes(field));
+      if (current.length) return current;
+      const preferred = candidates.includes("CURR") ? "CURR" : candidates.find(column => /CURR/i.test(column)) || candidates[0];
+      return [preferred];
     }
 
     function renderGroupFieldSelectors(columns) {
       const container = document.getElementById("group-fields-container");
       const addButton = document.getElementById("btn-group-field-add");
       const groupFields = getConfigGroupFields(state.grouping);
-      const distinctField = state.grouping.distinctField;
+      const distinctFields = getConfigDistinctFields(state.grouping);
 
       if (!columns.length || !groupFields.length) {
         container.innerHTML = '<div class="group-field-row"><select class="group-by-field" disabled><option value="">Chưa có field nhóm</option></select></div>';
@@ -2234,7 +1296,7 @@
 
       container.innerHTML = groupFields.map((selectedField, index) => {
         const usedElsewhere = new Set(groupFields.filter((_, otherIndex) => otherIndex !== index));
-        const options = columns.filter(column => column !== distinctField && !usedElsewhere.has(column));
+        const options = columns.filter(column => !distinctFields.includes(column) && !usedElsewhere.has(column));
         return `
           <div class="group-field-row" data-group-index="${index}">
             <select class="group-by-field" data-group-index="${index}">
@@ -2244,46 +1306,51 @@
           </div>`;
       }).join("");
 
-      addButton.disabled = !columns.some(column => column !== distinctField && !groupFields.includes(column));
+      addButton.disabled = !columns.some(column => !distinctFields.includes(column) && !groupFields.includes(column));
+    }
+
+    function renderDistinctFieldSelectors(columns) {
+      const container = document.getElementById("group-distinct-fields-container");
+      const fields = getConfigDistinctFields(state.grouping);
+      const groups = getConfigGroupFields(state.grouping);
+      container.innerHTML = fields.length ? fields.map((selected, index) => {
+        const others = fields.filter((_, otherIndex) => otherIndex !== index);
+        const candidates = columns.filter(column => !groups.includes(column) && !others.includes(column));
+        return `<div class="group-field-row"><select class="distinct-by-field" ${index === 0 ? 'id="group-distinct-field"' : ""} aria-label="Distinct field ${index + 1}">
+          ${candidates.map(column => `<option value="${escapeAttr(column)}" ${column === selected ? "selected" : ""}>${escapeHtml(column)}</option>`).join("")}
+          </select><button type="button" data-distinct-remove="${index}" ${fields.length <= 1 ? "disabled" : ""}>Xóa</button></div>`;
+      }).join("") : '<select class="distinct-by-field" disabled aria-label="Distinct field"><option value="">Chưa có field distinct</option></select>';
+      document.getElementById("btn-group-distinct-add").disabled = !columns.some(column => !groups.includes(column) && !fields.includes(column));
     }
 
     function syncGroupingControlsState(columns = currentSheetColumns()) {
       const list = normalizeGroupFields(columns || []);
-      const toggle = document.getElementById("group-enabled");
-      const distinctSelect = document.getElementById("group-distinct-field");
-      const minInput = document.getElementById("group-min-distinct");
-      toggle.checked = Boolean(state.grouping.enabled);
-      minInput.value = String(Math.max(2, Number(state.grouping.minDistinct || 2)));
-
-      if (!list.length) {
-        state.grouping.groupFields = [];
-        state.grouping.distinctField = "";
-        distinctSelect.innerHTML = '<option value="">Chưa có field distinct</option>';
-        renderGroupFieldSelectors([]);
-        updateAppliedFilterUi();
-        return;
-      }
-
-      const nextGroupFields = preferredGroupFields(list);
-      const nextDistinctField = preferredDistinctField(list, nextGroupFields);
-      state.grouping.groupFields = [...nextGroupFields];
-      state.grouping.distinctField = nextDistinctField;
-
-      const candidates = list.filter(column => !nextGroupFields.includes(column));
-      distinctSelect.innerHTML = candidates.length
-        ? candidates.map(column => `<option value="${escapeAttr(column)}">${escapeHtml(column)}</option>`).join("")
-        : '<option value="">Không có field distinct khả dụng</option>';
-      if (candidates.includes(nextDistinctField)) distinctSelect.value = nextDistinctField;
+      document.getElementById("group-enabled").checked = Boolean(state.grouping.enabled);
+      document.getElementById("group-min-distinct").value = String(Math.max(2, Number(state.grouping.minDistinct || 2)));
+      state.grouping.groupFields = preferredGroupFields(list);
+      state.grouping.distinctFields = preferredDistinctFields(list, state.grouping.groupFields);
       renderGroupFieldSelectors(list);
+      renderDistinctFieldSelectors(list);
       document.getElementById("grouping-sheet-context").textContent = currentSheetLabel();
       syncGroupedSearchState();
+    }
+
+    function addDistinctFieldSelector() {
+      const columns = currentSheetColumns();
+      const fields = getDraftDistinctFields();
+      const groups = getDraftGroupFields();
+      const next = columns.find(column => !groups.includes(column) && !fields.includes(column));
+      if (!next) return;
+      state.grouping.distinctFields = [...fields, next];
+      syncGroupingControlsState(columns);
+      clearGroupingValidation();
     }
 
     function addGroupFieldSelector() {
       const columns = currentSheetColumns();
       const fields = getDraftGroupFields();
-      const distinct = document.getElementById("group-distinct-field").value;
-      const next = columns.find(column => column !== distinct && !fields.includes(column));
+      const distinct = getDraftDistinctFields();
+      const next = columns.find(column => !distinct.includes(column) && !fields.includes(column));
       if (!next) {
         setBox("filter-feedback", "Không còn field khả dụng để thêm.", "warn");
         return;
@@ -2303,7 +1370,7 @@
 
     function clearGroupingValidation() {
       groupFieldSelects().forEach(select => setInputValidity(select));
-      setInputValidity(document.getElementById("group-distinct-field"));
+      distinctFieldSelects().forEach(select => setInputValidity(select));
       setInputValidity(document.getElementById("group-min-distinct"));
     }
 
@@ -2314,7 +1381,9 @@
       const selects = groupFieldSelects();
       const firstSelect = selects[0];
       const fields = getDraftGroupFields();
-      const distinctSelect = document.getElementById("group-distinct-field");
+      const distinctSelects = distinctFieldSelects();
+      const distinctSelect = distinctSelects[0];
+      const distinctFields = getDraftDistinctFields();
       const minInput = document.getElementById("group-min-distinct");
       const columns = currentSheetColumns();
       const minDistinct = Number(minInput.value || 0);
@@ -2332,19 +1401,19 @@
       if (selects.length !== fields.length) return fail(firstSelect, "Group fields không được trùng nhau.", "Group fields không được trùng nhau.");
       const missing = fields.filter(field => !columns.includes(field));
       if (missing.length) return fail(firstSelect, "Có Group field không hợp lệ.", `Group field không hợp lệ: ${missing.join(", ")}.`);
-      if (!distinctSelect.value || !columns.includes(distinctSelect.value)) return fail(distinctSelect, "Field distinct không hợp lệ.", "Hãy chọn field distinct hợp lệ.");
-      if (fields.includes(distinctSelect.value)) return fail(distinctSelect, "Distinct field phải khác toàn bộ Group fields.", "Distinct field phải khác toàn bộ Group fields.");
-      if (!Number.isFinite(minDistinct) || minDistinct < 2) return fail(minInput, "Min distinct phải từ 2 trở lên.", "Min distinct phải từ 2 trở lên.");
+      if (!distinctFields.length || distinctFields.length !== distinctSelects.length || distinctFields.some(field => !columns.includes(field))) return fail(distinctSelect, "Distinct fields không hợp lệ hoặc trùng nhau.", "Chọn các Distinct field hợp lệ và không trùng nhau.");
+      if (distinctFields.some(field => fields.includes(field))) return fail(distinctSelect, "Distinct fields phải khác toàn bộ Group fields.", "Distinct fields phải khác toàn bộ Group fields.");
+      if (!Number.isInteger(minDistinct) || minDistinct < 2) return fail(minInput, "Min distinct phải từ 2 trở lên.", "Min distinct phải từ 2 trở lên.");
 
       state.grouping.groupFields = [...fields];
-      state.grouping.distinctField = distinctSelect.value;
+      state.grouping.distinctFields = [...distinctFields];
       state.grouping.minDistinct = minDistinct;
       return {
         enabled: true,
         valid: true,
         config: {
           groupFields: [...fields],
-          distinctField: distinctSelect.value,
+          distinctFields: [...distinctFields],
           minDistinct
         }
       };
@@ -2656,8 +1725,8 @@
         const groupFields = getConfigGroupFields(applied);
         const valid = groupFields.length > 0
           && groupFields.every(field => columns.includes(field))
-          && columns.includes(applied.distinctField)
-          && !groupFields.includes(applied.distinctField);
+          && getConfigDistinctFields(applied).length > 0
+          && getConfigDistinctFields(applied).every(field => columns.includes(field) && !groupFields.includes(field));
         if (!valid) {
           state.grouping.applied = null;
           state.grouping.enabled = false;
@@ -2760,7 +1829,7 @@
       updateResultStats(payload);
       const notes = [];
       if (payload.normalized_filter_expression) notes.push(`Filter: ${payload.normalized_filter_expression}`);
-      if (payload.group_enabled) notes.push(`Group: ${groupLabelFromPayload(payload)} -> ${payload.distinct_field}, min = ${payload.min_distinct}`);
+      if (payload.group_enabled) notes.push(`Group: ${groupLabelFromPayload(payload)} -> ${getConfigDistinctFields(payload).join(" + ")}, min = ${payload.min_distinct}`);
       setBox(
         "results-msg",
         payload.filtered_total
@@ -2780,8 +1849,8 @@
       setBox(
         "results-msg",
         payload.filtered_total
-          ? `Đang hiển thị ${payload.page_row_from}-${payload.page_row_to} / ${formatNumber(payload.filtered_total)} nhóm.\nGroup by ${label}; distinct ${payload.distinct_field}; min = ${payload.min_distinct}.`
-          : `Không có nhóm nào khớp.\nGroup by ${label}; distinct ${payload.distinct_field}; min = ${payload.min_distinct}.`,
+          ? `Đang hiển thị ${payload.page_row_from}-${payload.page_row_to} / ${formatNumber(payload.filtered_total)} nhóm.\nGroup by ${label}; distinct ${getConfigDistinctFields(payload).join(" + ")}; min = ${payload.min_distinct}.`
+          : `Không có nhóm nào khớp.\nGroup by ${label}; distinct ${getConfigDistinctFields(payload).join(" + ")}; min = ${payload.min_distinct}.`,
         payload.filtered_total ? "ok" : "warn"
       );
     }
@@ -2860,7 +1929,7 @@
     function triggerDownload(url) {
       const link = document.createElement("a");
       link.href = url;
-      link.style.display = "none";
+      link.hidden = true;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -2976,17 +2045,26 @@
       }
     }
 
-    async function openJob(jobId) {
+    async function openJob(jobId, targetTab = "results") {
+      ++state.pollVersion;
+      clearTimeout(state.pollHandle);
       state.activeJobId = jobId;
+      state.activeJob = null;
+      try { localStorage.setItem("toolreadjson.activeJobId", jobId); } catch (_) {}
       state.logOffset = 0;
       state.sheetItems = [];
+      resetTestCaseSearch();
       resetFilterState();
       resetResultCaches();
       clearUtilityLookup();
       document.getElementById("active-job-id").textContent = jobId;
       clearLogs();
+      document.getElementById("batch-detail-title").textContent = `Đang mở batch ${jobId}...`;
+      document.getElementById("batch-detail-meta").textContent = "";
+      ["btn-batch-cancel", "btn-batch-retry", "btn-batch-results", "btn-log-download"].forEach(id => document.getElementById(id).disabled = true);
+      activateTab(targetTab);
+      renderBatches();
       await pollJob();
-      activateTab("results");
     }
 
     function tokenizeList(text) {
@@ -3102,7 +2180,7 @@
           filterExpression: payload.filter_expr,
           grouping: applied ? {
             groupFields: [...getConfigGroupFields(applied)],
-            distinctField: applied.distinctField,
+            distinctFields: [...getConfigDistinctFields(applied)],
             minDistinct: applied.minDistinct
           } : null
         };
@@ -3118,7 +2196,7 @@
         document.getElementById("utility-lookup-missing-details").open = false;
         tableWrap.scrollTop = 0;
         tableWrap.scrollLeft = 0;
-        const groupNote = output.group_enabled ? ` Group ${groupLabelFromPayload(output)} -> ${output.distinct_field}.` : "";
+        const groupNote = output.group_enabled ? ` Group ${groupLabelFromPayload(output)} -> ${getConfigDistinctFields(output).join(" + ")}.` : "";
         setBox("utility-lookup-feedback", output.matched_rows_total ? `Đã tìm thấy ${output.matched_rows_total} dòng.${groupNote}` : `Không tìm thấy dòng nào.${groupNote}`, output.matched_rows_total ? "ok" : "warn");
         syncDownloadState();
       } catch (error) {
@@ -3148,7 +2226,336 @@
       await createAndDownloadExport(state.activeJobId, context, "utility");
     }
 
+    async function loadTestCaseTypes() {
+      const jobId = state.activeJobId;
+      const sheet = document.getElementById("test-case-sheet").value;
+      const key = jobId && sheet ? `${jobId}:${sheet}` : "";
+      if (key && key === state.testCases.typesKey && ["loading", "ready", "empty"].includes(state.testCases.typesStatus)) return;
+      const requestId = ++state.testCases.typesRequestId;
+      const previous = state.testCases.selectedTypes;
+      state.testCases.typesKey = key;
+      state.testCases.selectedTypes = [];
+      state.testCases.typesStatus = key ? "loading" : "idle";
+      const container = document.getElementById("test-case-types");
+      container.setAttribute("aria-busy", String(Boolean(key)));
+      container.innerHTML = `<span class="test-field-help">${key ? "Đang tải SUBPROCESS..." : "Mở job để chọn SUBPROCESS."}</span>`;
+      document.getElementById("btn-test-case-retry-types").hidden = true;
+      clearTestCaseResult();
+      if (!key) return;
+      try {
+        const options = await api(`/api/v1/jobs/${jobId}/test-cases/options?${new URLSearchParams({ sheet })}`);
+        if (requestId !== state.testCases.typesRequestId) return;
+        const types = options.types || [];
+        const preferred = state.testCases.typesInitialized ? previous : ["FRT", "MRI", "DND"];
+        state.testCases.selectedTypes = preferred.filter(type => types.includes(type));
+        state.testCases.typesInitialized = true;
+        state.testCases.typesStatus = types.length ? "ready" : "empty";
+        container.innerHTML = types.length ? types.map(type => `<label class="test-type-option"><input type="checkbox" value="${escapeAttr(type)}" ${state.testCases.selectedTypes.includes(type) ? "checked" : ""} /><span>${escapeHtml(type)}</span></label>`).join("")
+          : `<span class="test-field-help">${options.available ? "Sheet chưa có giá trị SUBPROCESS." : "Sheet này không có cột SUBPROCESS."}</span>`;
+        clearTestCaseResult("Chọn các SUBPROCESS cần có, rồi bấm nút tìm.");
+      } catch (error) {
+        if (requestId !== state.testCases.typesRequestId) return;
+        state.testCases.typesStatus = "error";
+        container.textContent = `Không tải được SUBPROCESS: ${error.message}`;
+        document.getElementById("btn-test-case-retry-types").hidden = false;
+        clearTestCaseResult("Không tải được danh sách SUBPROCESS. Bấm Tải lại danh sách loại.");
+      } finally {
+        if (requestId === state.testCases.typesRequestId) container.setAttribute("aria-busy", "false");
+      }
+    }
+
+    function syncTestCaseRequestPreview() {
+      const types = state.testCases.selectedTypes;
+      const count = Number(document.getElementById("test-case-count").value);
+      const validCount = Number.isInteger(count) && count >= 1 && count <= 100;
+      document.getElementById("test-case-preview-count").textContent = validCount ? String(count) : "—";
+      document.getElementById("test-case-type-preview").innerHTML = types.length
+        ? types.slice(0, 20).map(type => `<span>${escapeHtml(type)}</span>`).join("")
+        : '<span>Chưa chọn loại</span>';
+      document.getElementById("test-case-preview-estimate").textContent = validCount && types.length && types.length <= 20
+        ? `${types.length} loại × ${count} bộ = tối đa ${types.length * count} dòng`
+        : "Nhập 1–100 bộ và chọn từ 1 đến 20 loại dữ liệu.";
+      const hasJob = Boolean(state.activeJobId && document.getElementById("test-case-sheet").value);
+      const context = document.getElementById("test-case-job-context");
+      context.textContent = hasJob ? `Job ${state.activeJobId}` : "Chưa mở job";
+      context.parentElement.dataset.ready = String(hasJob);
+    }
+
+    function setTestCaseInputError(id, message = "") {
+      const input = document.getElementById(id);
+      const error = document.getElementById(`${id}-error`);
+      input.setAttribute("aria-invalid", String(Boolean(message)));
+      error.textContent = message;
+      error.hidden = !message;
+    }
+
+    function testCaseRunKey(jobId) {
+      return `toolreadjson.testCaseRun.${jobId}`;
+    }
+
+    function getTestCaseRun(jobId) {
+      if (!state.testCases.runs.has(jobId)) {
+        let run = { caseCount: 0, usedBls: new Set() };
+        try {
+          const saved = JSON.parse(sessionStorage.getItem(testCaseRunKey(jobId)));
+          if (Number.isSafeInteger(saved?.caseCount) && saved.caseCount > 0 && Array.isArray(saved.usedBls)) {
+            run = { caseCount: saved.caseCount, usedBls: new Set(saved.usedBls) };
+          }
+        } catch (_) {} // Keep the current run in memory if storage is unavailable.
+        state.testCases.runs.set(jobId, run);
+      }
+      return state.testCases.runs.get(jobId);
+    }
+
+    function setTestCaseView(view, output = null) {
+      const loading = view === "loading";
+      const hasRows = Boolean(output?.rows?.length);
+      const hasJob = Boolean(state.activeJobId && document.getElementById("test-case-sheet").value);
+      const results = document.getElementById("test-case-results");
+      results.dataset.view = view;
+      results.setAttribute("aria-busy", String(loading));
+      document.getElementById("test-case-loading").hidden = !loading;
+      document.getElementById("test-case-empty").hidden = loading || hasRows;
+      document.getElementById("test-case-tables").hidden = !hasRows;
+      document.getElementById("test-case-stat-found").textContent = output ? `${output.found_cases} / ${output.requested_cases}` : "—";
+      document.getElementById("test-case-stat-rows").textContent = output ? formatNumber(output.row_count) : "—";
+      document.getElementById("test-case-stat-mixed").textContent = output ? formatNumber((output.cases || []).filter(item => item.match_mode === "multiple_bls").length) : "—";
+      document.getElementById("test-case-empty-title").textContent = view === "error" ? "Kiểm tra lại yêu cầu" : output ? "Chưa tìm thấy bộ đủ loại" : "Bắt đầu với một bộ yêu cầu";
+      document.getElementById("test-case-empty-description").textContent = view === "error"
+        ? "Xem thông báo phía trên, chỉnh yêu cầu rồi tìm lại."
+        : output ? "Thử nới điều kiện hoặc chọn thêm nguồn dữ liệu trong một job khác."
+          : hasJob ? "Chọn các loại cần có và số bộ. Các case phù hợp sẽ xuất hiện tại đây."
+            : "Mở job đã hoàn tất, chọn loại dữ liệu và số bộ bạn cần. Các case phù hợp sẽ xuất hiện tại đây.";
+      document.getElementById("btn-test-case-history").hidden = hasJob;
+      const search = document.getElementById("btn-test-case-search");
+      const caseCount = hasJob ? getTestCaseRun(state.activeJobId).caseCount : 0;
+      search.firstElementChild.textContent = loading ? "Đang tìm dữ liệu" : caseCount ? "Tìm thêm case" : "Tìm case test";
+      search.lastElementChild.textContent = loading ? "…" : "→";
+      document.getElementById("test-case-run").hidden = !caseCount;
+      document.getElementById("btn-test-case-reset-run").disabled = loading;
+      document.getElementById("test-case-run-count").textContent = `Đã lấy ${formatNumber(caseCount)} bộ. Lần tìm sau bỏ qua các BL đã dùng.`;
+    }
+
+    function clearTestCaseResult(message = "Yêu cầu đã đổi. Bấm nút tìm để lấy dữ liệu mới.") {
+      state.testCases.result = null;
+      state.testCases.requestId += 1;
+      document.getElementById("btn-test-case-search").disabled = state.testCases.typesStatus !== "ready";
+      document.getElementById("btn-test-case-download").disabled = true;
+      renderTable("test-case-summary", [], []);
+      renderTable("test-case-rows", [], []);
+      setBox("test-case-feedback", message, "warn");
+      setTestCaseInputError("test-case-types");
+      setTestCaseInputError("test-case-count");
+      syncTestCaseRequestPreview();
+      setTestCaseView("initial");
+    }
+
+    function resetTestCaseSearch() {
+      state.testCases.typesKey = "";
+      state.testCases.typesRequestId += 1;
+      state.testCases.selectedTypes = [];
+      state.testCases.typesStatus = "idle";
+      state.testCases.typesInitialized = false;
+      state.testCases.grouping = null;
+      document.getElementById("test-case-expression").value = "";
+      document.getElementById("test-case-group-context").textContent = "Không áp Group condition.";
+      clearTestCaseResult("Mở job đã hoàn tất rồi nhập yêu cầu cần test.");
+      syncTestCaseSheets();
+    }
+
+    function syncTestCaseSheets() {
+      const select = document.getElementById("test-case-sheet");
+      const current = select.value;
+      select.innerHTML = state.sheetItems.length
+        ? state.sheetItems.map(item => `<option value="${escapeAttr(item.name)}">${escapeHtml(item.label || item.name)}</option>`).join("")
+        : '<option value="">Mở job đã hoàn tất</option>';
+      const preferred = state.sheetItems.some(item => item.name === "all_cases") ? "all_cases" : defaultNonVirtualSheet();
+      select.value = state.sheetItems.some(item => item.name === current) ? current : preferred;
+      syncTestCaseFields();
+    }
+
+    function syncTestCaseFields() {
+      loadTestCaseTypes();
+      syncTestCaseRequestPreview();
+      if (!state.testCases.result && document.getElementById("test-case-results").dataset.view === "initial") {
+        setTestCaseView("initial");
+        if (state.activeJobId && document.getElementById("test-case-sheet").value) {
+          setBox("test-case-feedback", "Đã mở dữ liệu job. Bấm nút tìm để chọn các bộ phù hợp.", "warn");
+        }
+      }
+    }
+
+    function copyTestCaseFilter() {
+      if (!state.activeJobId || !currentSheetValue()) {
+        setBox("test-case-feedback", "Hãy mở job đã hoàn tất và áp điều kiện ở tab Lọc Case trước.", "error");
+        setTestCaseView("error");
+        return;
+      }
+      document.getElementById("test-case-sheet").value = currentSheetValue();
+      syncTestCaseFields();
+      document.getElementById("test-case-expression").value = state.filter.appliedExpression || "";
+      state.testCases.grouping = state.grouping.applied ? structuredClone(state.grouping.applied) : null;
+      document.getElementById("test-case-group-context").textContent = state.testCases.grouping
+        ? `Group: ${describeGroupingConfig(state.testCases.grouping)}` : "Không áp Group condition.";
+      clearTestCaseResult("Đã sao chép sheet và điều kiện đang áp dụng. Bấm nút tìm.");
+    }
+
+    async function searchTestCases() {
+      clearTestCaseResult();
+      const sheet = document.getElementById("test-case-sheet").value;
+      const countInput = document.getElementById("test-case-count");
+      const count = Number(countInput.value);
+      const required = [...state.testCases.selectedTypes];
+      if (state.testCases.typesStatus !== "ready") return;
+      if (!state.activeJobId || !sheet) {
+        setBox("test-case-feedback", "Hãy mở một job đã hoàn tất trước.", "error");
+        setTestCaseView("error");
+        return;
+      }
+      const invalidCount = !Number.isInteger(count) || count < 1 || count > 100;
+      const invalidTypes = !required.length || required.length > 20;
+      if (invalidCount || invalidTypes) {
+        setTestCaseInputError("test-case-count", invalidCount ? "Nhập số nguyên từ 1 đến 100." : "");
+        setTestCaseInputError("test-case-types", invalidTypes ? "Chọn từ 1 đến 20 loại dữ liệu." : "");
+        setBox("test-case-feedback", "Nhập 1–100 case và chọn từ 1 đến 20 loại cần có.", "error");
+        setTestCaseView("error");
+        document.getElementById(invalidTypes ? "test-case-types" : "test-case-count").focus();
+        return;
+      }
+      const jobId = state.activeJobId;
+      const requestId = state.testCases.requestId;
+      const grouping = state.testCases.grouping;
+      const run = getTestCaseRun(jobId);
+      const payload = {
+        sheet, type_field: document.getElementById("test-case-type-field").value,
+        required_types: required, case_count: count,
+        excluded_bl_numbers: [...run.usedBls],
+        filter_expr: document.getElementById("test-case-expression").value.trim(),
+        group_enabled: Boolean(grouping), ...buildGroupingPayload(grouping)
+      };
+      document.getElementById("btn-test-case-search").disabled = true;
+      setBox("test-case-feedback", "Đang tìm các bộ dữ liệu test...", "warn");
+      setTestCaseView("loading");
+      try {
+        const output = await api(`/api/v1/jobs/${jobId}/test-cases/search`, { method: "POST", body: JSON.stringify(payload) });
+        if (jobId !== state.activeJobId || requestId !== state.testCases.requestId) return;
+        const previousCount = run.caseCount;
+        for (const item of output.cases) {
+          item.case_no += previousCount;
+          item.bl_numbers.forEach(bl => run.usedBls.add(bl));
+        }
+        for (const row of output.rows) row.TEST_CASE_NO += previousCount;
+        if (output.found_cases) {
+          run.caseCount += output.found_cases;
+          try {
+            sessionStorage.setItem(testCaseRunKey(jobId), JSON.stringify({ caseCount: run.caseCount, usedBls: [...run.usedBls] }));
+          } catch (_) {}
+        }
+        state.testCases.result = output;
+        const modes = { same_invoice_bl: "Cùng INV + BL", same_bl: "Cùng BL, nhiều INV", multiple_bls: "Ghép nhiều BL" };
+        const summary = (output.cases || []).map(item => ({
+          "Case": item.case_no, "Cách ghép": modes[item.match_mode] || item.match_mode,
+          "INV_NO": item.invoice_numbers.join(", "), "BL_SRC_NO": item.bl_numbers.join(", "),
+          "Loại đã đủ": item.types.join(", "), "Số dòng": item.types.length
+        }));
+        renderTable("test-case-summary", ["Case", "Cách ghép", "INV_NO", "BL_SRC_NO", "Loại đã đủ", "Số dòng"], summary);
+        renderTable("test-case-rows", output.columns || [], output.rows || []);
+        const missing = output.remaining_missing_types?.length ? ` Loại còn thiếu để tạo thêm bộ: ${output.remaining_missing_types.join(", ")}.` : "";
+        const progress = previousCount ? ` Đã lấy ${formatNumber(run.caseCount)} bộ qua các lần tìm.` : "";
+        setBox("test-case-feedback", `Tìm được ${output.found_cases}/${output.requested_cases} bộ hoàn chỉnh, ${output.row_count} dòng.${progress}${output.shortfall ? ` Còn thiếu ${output.shortfall} bộ trong lần này.` : ""}${missing}`, output.shortfall ? "warn" : "ok");
+        document.getElementById("btn-test-case-download").disabled = !output.rows?.length;
+        setTestCaseView("ready", output);
+      } catch (error) {
+        if (jobId === state.activeJobId && requestId === state.testCases.requestId) {
+          setBox("test-case-feedback", `Tìm case thất bại: ${error.message}`, "error");
+          setTestCaseView("error");
+        }
+      } finally {
+        if (requestId === state.testCases.requestId) document.getElementById("btn-test-case-search").disabled = false;
+      }
+    }
+
+    function downloadTestCases() {
+      const result = state.testCases.result;
+      if (!result?.rows?.length) return;
+      const cell = value => {
+        let text = String(value ?? "");
+        // Keep spreadsheet applications from interpreting source data as formulas.
+        if (/^[=+@\-\t\r\n]/.test(text)) text = "'" + text;
+        return '"' + text.replace(/"/g, '""') + '"';
+      };
+      const lines = [result.columns.map(cell).join(","), ...result.rows.map(row => result.columns.map(column => cell(row[column])).join(","))];
+      const url = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      const first = result.cases[0].case_no;
+      const last = result.cases[result.cases.length - 1].case_no;
+      link.download = `test_cases_${state.activeJobId}_${first}-${last}.csv`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
     function wireEvents() {
+      document.getElementById("btn-batches-refresh").addEventListener("click", loadBatches);
+      document.getElementById("batch-status-filter").addEventListener("change", renderBatches);
+      document.getElementById("batch-search").addEventListener("input", renderBatches);
+      document.getElementById("batch-table").addEventListener("click", event => {
+        const monitor = event.target.closest("[data-monitor-job]");
+        const action = event.target.closest("[data-batch-action]");
+        const results = event.target.closest("[data-batch-results]");
+        if (monitor) openJob(monitor.dataset.monitorJob, "progress");
+        if (action) batchAction(action.dataset.jobId, action.dataset.batchAction, action);
+        if (results) openJob(results.dataset.batchResults);
+      });
+      document.getElementById("btn-batch-cancel").addEventListener("click", event => batchAction(state.activeJobId, "cancel", event.currentTarget));
+      document.getElementById("btn-batch-retry").addEventListener("click", event => batchAction(state.activeJobId, "retry", event.currentTarget));
+      document.getElementById("btn-batch-results").addEventListener("click", () => activateTab("results"));
+      document.getElementById("log-search").addEventListener("input", renderLogs);
+      document.getElementById("log-level").addEventListener("change", renderLogs);
+      document.getElementById("log-follow").addEventListener("change", () => {
+        const box = document.getElementById("logs");
+        if (document.getElementById("log-follow").checked) box.scrollTop = box.scrollHeight;
+      });
+      document.getElementById("btn-log-pause").addEventListener("click", event => {
+        state.logPaused = !state.logPaused;
+        event.currentTarget.textContent = state.logPaused ? "Tiếp tục xem log" : "Tạm dừng xem log";
+        renderLogs();
+        pollJob();
+      });
+      document.getElementById("btn-log-download").addEventListener("click", () => {
+        if (state.activeJobId) window.location.href = `/api/v1/jobs/${encodeURIComponent(state.activeJobId)}/logs/download`;
+      });
+      document.getElementById("btn-test-case-history").addEventListener("click", () => activateTab("history"));
+      document.getElementById("btn-test-case-search").addEventListener("click", searchTestCases);
+      document.getElementById("btn-test-case-reset-run").addEventListener("click", () => {
+        const jobId = state.activeJobId;
+        state.testCases.runs.delete(jobId);
+        try { sessionStorage.removeItem(testCaseRunKey(jobId)); } catch (_) {}
+        clearTestCaseResult("Đã bắt đầu lượt mới. Các BL từng dùng có thể được chọn lại.");
+      });
+      document.getElementById("btn-test-case-download").addEventListener("click", downloadTestCases);
+      document.getElementById("btn-test-case-copy-filter").addEventListener("click", copyTestCaseFilter);
+      document.getElementById("btn-test-case-clear-filter").addEventListener("click", () => {
+        state.testCases.grouping = null;
+        document.getElementById("test-case-expression").value = "";
+        document.getElementById("test-case-group-context").textContent = "Không áp Group condition.";
+        clearTestCaseResult();
+      });
+      document.getElementById("test-case-sheet").addEventListener("change", () => {
+        state.testCases.grouping = null;
+        document.getElementById("test-case-group-context").textContent = "Không áp Group condition.";
+        syncTestCaseFields();
+        clearTestCaseResult();
+      });
+      document.getElementById("btn-test-case-retry-types").addEventListener("click", loadTestCaseTypes);
+      document.getElementById("test-case-types").addEventListener("change", event => {
+        if (!event.target.matches('input[type="checkbox"]')) return;
+        state.testCases.selectedTypes = [...document.querySelectorAll('#test-case-types input:checked')].map(input => input.value);
+        clearTestCaseResult();
+      });
+      ["test-case-count", "test-case-expression"].forEach(id => {
+        document.getElementById(id).addEventListener("input", () => clearTestCaseResult());
+      });
       tabs.forEach(button => button.addEventListener("click", () => activateTab(button.dataset.tab)));
       document.getElementById("run-form").addEventListener("submit", startJob);
 
@@ -3202,8 +2609,19 @@
         const index = Number(button.dataset.groupRemove);
         if (Number.isInteger(index)) removeGroupFieldSelector(index);
       });
-      document.getElementById("group-distinct-field").addEventListener("change", () => {
-        state.grouping.distinctField = document.getElementById("group-distinct-field").value;
+      document.getElementById("btn-group-distinct-add").addEventListener("click", addDistinctFieldSelector);
+      document.getElementById("group-distinct-fields-container").addEventListener("change", event => {
+        if (!event.target.matches(".distinct-by-field")) return;
+        state.grouping.distinctFields = getDraftDistinctFields();
+        syncGroupingControlsState(currentSheetColumns());
+        clearGroupingValidation();
+      });
+      document.getElementById("group-distinct-fields-container").addEventListener("click", event => {
+        const button = event.target.closest("[data-distinct-remove]");
+        if (!button) return;
+        const fields = getDraftDistinctFields();
+        if (fields.length <= 1) return;
+        state.grouping.distinctFields = fields.filter((_, index) => index !== Number(button.dataset.distinctRemove));
         syncGroupingControlsState(currentSheetColumns());
         clearGroupingValidation();
       });
@@ -3307,6 +2725,8 @@
 
     async function initialize() {
       wireEvents();
+      syncTestCaseRequestPreview();
+      setTestCaseView("initial");
       syncDateInputs();
       syncBuilderValueMode();
       rebuildBuilderPreview();
@@ -3315,7 +2735,12 @@
       syncLookupFieldOptions([]);
       syncDownloadState();
       renderCaseComboGrid();
-      await Promise.allSettled([loadMeta(), loadHistory()]);
+      await Promise.allSettled([loadMeta(), loadHistory(), loadBatches()]);
+      let rememberedId;
+      try { rememberedId = localStorage.getItem("toolreadjson.activeJobId"); } catch (_) {}
+      const restored = state.batches.find(job => job.job_id === rememberedId);
+      const active = state.batches.find(job => ["running", "canceling"].includes(job.status)) || state.batches.find(job => job.status === "pending");
+      if (restored || active) await openJob((restored || active).job_id, "progress");
     }
 
     initialize();

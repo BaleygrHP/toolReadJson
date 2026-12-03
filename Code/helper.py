@@ -1,7 +1,7 @@
 import json, time, threading
 from datetime import datetime, timedelta
 import requests
-from util import update_message_status_box
+from util import update_message_status_box, check_cancelled
 
 # ---- lock để tránh nhiều thread cùng refresh token/ghi config.json ----
 _TOKEN_LOCK = threading.Lock()
@@ -61,10 +61,12 @@ def fetch_window_adaptive(self, session, base_url, headers, base_body,
     all_rows = []
 
     def _call_once(body):
+        check_cancelled(self)
         try:
             # có thể thêm sleep jitter nhẹ nếu bị rate limit:
             time.sleep(0.05)
             resp = _post(session, base_url, headers, body)
+            check_cancelled(self)
             return resp, None
         except requests.RequestException as e:
             return None, f"net:{e}"

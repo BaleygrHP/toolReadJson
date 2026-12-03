@@ -1,4 +1,20 @@
 # util.py
+class PipelineCancelled(BaseException):
+    """Cooperative stop, deliberately bypassing legacy fallback handlers."""
+
+
+def check_cancelled(ui):
+    callback = getattr(ui, "cancel_requested", None)
+    if callback and callback():
+        raise PipelineCancelled()
+
+
+def report_progress(ui, progress):
+    callback = getattr(ui, "report_progress", None)
+    if callback:
+        callback(dict(progress))
+
+
 def update_message_status_box(self, new_status):
     try:
         w = getattr(self, "statusText", None)
