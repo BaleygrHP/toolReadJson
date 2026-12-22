@@ -115,9 +115,31 @@ test("submitting a batch restarts polling from idle", async () => {
   app.context.selectedSources = () => ["FRT"];
   app.context.document.getElementById("from-date").value = "2026-01-01";
   app.context.document.getElementById("to-date").value = "2026-01-31";
+  app.context.document.getElementById("sheet").value = "__ALL_SHEETS__";
   await app.context.startJob({preventDefault() {}});
   assert.equal(app.state.activeJobId, "submitted");
   assert.equal(app.timers.size, 1);
+  assert.equal(app.context.document.getElementById("sheet").value, "");
+});
+
+test("all_cases is selected by default and sheet reload preserves an explicit choice", () => {
+  const app = page(() => ({}));
+  app.state.sheetItems = [
+    {name: "__ALL_SHEETS__", label: "All Sheets (bao gồm dòng trùng)", is_virtual: true, total_rows: 7},
+    {name: "group_case", label: "group_case", total_rows: 2},
+    {name: "all_cases", label: "all_cases", total_rows: 3, columns: ["CASE_GROUP", "CASE_SPLIT_MANUAL"]},
+  ];
+  const select = app.context.document.getElementById("sheet");
+  app.context.renderSheetOptions();
+  assert.equal(select.value, "all_cases");
+  assert.equal(app.context.currentSheetValue(), "all_cases");
+  assert.match(select.innerHTML, /All Sheets \(bao gồm dòng trùng\)/);
+  select.value = "__ALL_SHEETS__";
+  app.context.renderSheetOptions();
+  assert.equal(select.value, "__ALL_SHEETS__");
+  app.state.sheetItems = [{name: "group_case"}];
+  app.context.renderSheetOptions();
+  assert.equal(select.value, "group_case");
 });
 
 test("an older list response cannot stop polling a newly submitted batch", async () => {

@@ -108,6 +108,7 @@ Notes:
 - `config.json` runtime block controls async throttle behavior.
 - Job/history is persisted in `web_state.db` (SQLite).
 - Result tables are cached to `artifacts/<job_id>/*.parquet` for faster query.
+- The default sheet for inspection and filtering is `all_cases`, which contains unique source rows and `CASE_*` flags. **All Sheets (bao gồm dòng trùng)** adds the rows from every sheet, including repeated rows across case categories. Older jobs without `all_cases` default to the first available physical sheet.
 - Retention cleanup removes terminal jobs older than 7 days from DB and cache.
 - Web jobs skip immediate Excel write; Excel is generated on-demand via export API.
 - Secrets can be sourced from keyring/env vars using `Code/secret_provider.py`.

@@ -444,6 +444,7 @@
         <button id="btn-refresh-sheets" type="button">Nạp lại sheet</button>
         <button id="btn-download" type="button" disabled>Xuất Excel</button>
       </div>
+      <p class="muted">all_cases chứa dữ liệu đã loại dòng trùng và các cờ CASE_*. All Sheets cộng số dòng của mọi sheet, gồm cả dòng đã xuất hiện ở sheet khác.</p>
 
       <div id="results-row-controls" class="results-view active">
         <div class="toolbar">
@@ -859,7 +860,8 @@
     }
 
     function currentSheetValue() {
-      return document.getElementById("sheet").value || defaultNonVirtualSheet();
+      const selected = document.getElementById("sheet").value;
+      return state.sheetItems.some(item => item.name === selected) ? selected : defaultSheet();
     }
 
     function currentSheetLabel() {
@@ -874,8 +876,9 @@
       return Array.isArray(item?.columns) ? item.columns.filter(Boolean) : [];
     }
 
-    function defaultNonVirtualSheet() {
-      const preferred = state.sheetItems.find(item => !item.is_virtual);
+    function defaultSheet() {
+      const preferred = state.sheetItems.find(item => item.name === ALL_CASES_SHEET)
+        || state.sheetItems.find(item => !item.is_virtual);
       return preferred ? preferred.name : (state.sheetItems[0]?.name || "");
     }
 
@@ -979,6 +982,7 @@
         try { localStorage.setItem("toolreadjson.activeJobId", state.activeJobId); } catch (_) {}
         state.logOffset = 0;
         state.sheetItems = [];
+        renderSheetOptions();
         resetTestCaseSearch();
         resetFilterState();
         resetResultCaches();
@@ -1221,7 +1225,7 @@
         ? preferredSheet
         : current && state.sheetItems.some(item => item.name === current)
           ? current
-          : defaultNonVirtualSheet();
+          : defaultSheet();
       if (next) select.value = next;
     }
 
@@ -2053,6 +2057,7 @@
       try { localStorage.setItem("toolreadjson.activeJobId", jobId); } catch (_) {}
       state.logOffset = 0;
       state.sheetItems = [];
+      renderSheetOptions();
       resetTestCaseSearch();
       resetFilterState();
       resetResultCaches();
@@ -2369,8 +2374,7 @@
       select.innerHTML = state.sheetItems.length
         ? state.sheetItems.map(item => `<option value="${escapeAttr(item.name)}">${escapeHtml(item.label || item.name)}</option>`).join("")
         : '<option value="">Mở job đã hoàn tất</option>';
-      const preferred = state.sheetItems.some(item => item.name === "all_cases") ? "all_cases" : defaultNonVirtualSheet();
-      select.value = state.sheetItems.some(item => item.name === current) ? current : preferred;
+      select.value = state.sheetItems.some(item => item.name === current) ? current : defaultSheet();
       syncTestCaseFields();
     }
 

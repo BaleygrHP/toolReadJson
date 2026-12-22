@@ -66,6 +66,54 @@ class TestCaseSearchAPI(unittest.TestCase):
         )
         return f"/api/v1/jobs/{job_id}"
 
+    def test_default_filter_uses_all_cases_and_virtual_sheet_label_discloses_duplicates(self):
+        from processCaseInBrim import processDataRawToRealData
+
+        raw = pd.DataFrame([
+            ("G", "IF1", "B1", "C1"),
+            ("G", "IF2", "B2", "C1"),
+            ("S", "IF1", "B1", "C1"),
+        ], columns=["INV_NO", "ZZ_IF_ID", "BL_SRC_NO", "INV_CUST_CD"])
+        frames = processDataRawToRealData(raw)
+        base = self.make_job("default_filter_sheet", frames["all_cases"])
+        job = self.manager._jobs["default_filter_sheet"]
+        folder = self.base / "artifacts" / job.job_id / "cases"
+        # Real jobs list the category sheets before all_cases.
+        job.case_files = {}
+        for name, frame in frames.items():
+            path = folder / f"{name}.parquet"
+            frame.to_parquet(path, index=False)
+            job.case_files[name] = str(path)
+
+        items = self.client.get(base + "/sheets").json()["items"]
+        by_name = {item["name"]: item for item in items}
+        self.assertEqual(by_name["all_cases"]["total_rows"], 3)
+        self.assertEqual(by_name["__ALL_SHEETS__"]["total_rows"], 7)
+        self.assertEqual(by_name["__ALL_SHEETS__"]["label"], "All Sheets (bao gồm dòng trùng)")
+
+        expression = "CASE_GROUP = 'Y' AND CASE_SPLIT_MANUAL = 'Y'"
+        validation = self.client.post(base + "/filter/validate", json={"expression": expression}).json()
+        self.assertTrue(validation["valid"])
+        self.assertEqual(validation["sheet"], "all_cases")
+        response = self.client.get(base + "/results", params={"sheet": "all_cases", "filter_expr": expression})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["filtered_total"], 1)
+        self.assertEqual(response.json()["rows"][0]["ZZ_IF_ID"], "IF1")
+        lookup = self.client.post(base + "/utility/lookup-rows", json={"field": "INV_NO", "values": ["G"], "filter_expr": expression})
+        self.assertEqual(lookup.status_code, 200, lookup.text)
+        self.assertEqual(lookup.json()["sheet"], "all_cases")
+        self.assertEqual(len(lookup.json()["rows"]), 1)
+        explicit = self.client.post(base + "/filter/validate", json={"sheet": "__ALL_SHEETS__", "expression": expression}).json()
+        self.assertFalse(explicit["valid"])
+
+    def test_default_filter_falls_back_for_legacy_jobs(self):
+        base = self.make_job("legacy_filter_sheet", pd.DataFrame({"INV_NO": ["I1"]}))
+        job = self.manager._jobs["legacy_filter_sheet"]
+        job.case_files = {"single_case": job.case_files["all_cases"]}
+        result = self.client.post(base + "/filter/validate", json={"expression": "INV_NO = 'I1'"}).json()
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["sheet"], "single_case")
+
     def test_batches_exclude_every_bl_from_previous_cases(self):
         rows = [
             (f"INV{i}", f"BL{i}", kind)

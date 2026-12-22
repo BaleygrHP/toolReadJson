@@ -87,7 +87,8 @@ CASE_COUNT_KEYS = (
 )
 
 ALL_SHEETS_NAME = "__ALL_SHEETS__"
-ALL_SHEETS_LABEL = "All Sheets"
+ALL_SHEETS_LABEL = "All Sheets (bao gồm dòng trùng)"
+ALL_CASES_SHEET = "all_cases"
 SOURCE_SHEET_COLUMN = "SOURCE_SHEET"
 
 
@@ -680,7 +681,7 @@ class JobManager:
                 str(
                     context.get("sheet") or ""
                 ).strip()
-                or ALL_SHEETS_NAME
+                or self.default_filter_sheet(job_id)
             )
 
             filter_expr = str(
@@ -1350,6 +1351,12 @@ class JobManager:
     def _dataset_total_rows(self, sources: List[Dict[str, Any]]) -> int:
         return int(sum(int(x.get("row_count", 0) or 0) for x in sources))
 
+    def default_filter_sheet(self, job_id: str) -> str:
+        sources = self._real_sheet_sources(job_id)
+        if any(source["name"] == ALL_CASES_SHEET for source in sources):
+            return ALL_CASES_SHEET
+        return sources[0]["name"] if sources else ALL_SHEETS_NAME
+
     def _get_dataset_schema(self, job_id: str, sheet: str) -> Dict[str, Any]:
         cache_key = (job_id, sheet)
         with self._lock:
@@ -1400,7 +1407,8 @@ class JobManager:
             )
         return items
 
-    def validate_filter(self, job_id: str, expression: str, sheet: str = ALL_SHEETS_NAME) -> Dict[str, Any]:
+    def validate_filter(self, job_id: str, expression: str, sheet: str = "") -> Dict[str, Any]:
+        sheet = sheet or self.default_filter_sheet(job_id)
         schema = self._get_dataset_schema(job_id, sheet)
         result = validate_expression(expression, schema.get("columns", []))
         result.pop("ast", None)
@@ -2265,11 +2273,11 @@ class RunJobRequest(BaseModel):
 
 class ValidateFilterRequest(BaseModel):
     expression: str = ""
-    sheet: str = ALL_SHEETS_NAME
+    sheet: str = ""
 
 
 class LookupRowsRequest(BaseModel):
-    sheet: str = ALL_SHEETS_NAME
+    sheet: str = ""
     field: str
     values: List[str] = Field(default_factory=list)
     filter_expr: str = ""
@@ -2458,7 +2466,7 @@ def get_job_sheets(job_id: str):
 
 @app.post("/api/v1/jobs/{job_id}/filter/validate")
 def validate_filter(job_id: str, req: ValidateFilterRequest):
-    return manager.validate_filter(job_id, req.expression, sheet=req.sheet or ALL_SHEETS_NAME)
+    return manager.validate_filter(job_id, req.expression, sheet=req.sheet)
 
 
 @app.post(
@@ -2470,7 +2478,7 @@ def lookup_job_rows(
 ):
     return manager.lookup_rows(
         job_id,
-        sheet=req.sheet or ALL_SHEETS_NAME,
+        sheet=req.sheet or manager.default_filter_sheet(job_id),
         field=req.field,
         values=req.values,
         filter_expr=req.filter_expr,
