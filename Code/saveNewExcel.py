@@ -1,5 +1,5 @@
 import pandas as pd
-from util import *
+from util import update_message_status_box
 
 
 def saveNewExcel(self, dataframes, file_name, save_flag):
@@ -8,7 +8,8 @@ def saveNewExcel(self, dataframes, file_name, save_flag):
     try:
         with pd.ExcelWriter(file_name, engine="openpyxl", mode="w") as writer:
             for sheet_name, df in dataframes.items():
-                df.to_excel(writer, sheet_name=sheet_name, index=False)
+                columns = [col for col in df.columns if not str(col).startswith("CASE_")]
+                df.to_excel(writer, sheet_name=sheet_name, index=False, columns=columns)
                 update_message_status_box(self, f"Wrote '{sheet_name}' to new file")
         update_message_status_box(self, f"Saved Excel: {file_name}")
     except PermissionError:

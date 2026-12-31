@@ -15,9 +15,11 @@ import polars as pl
 from dateutil.relativedelta import relativedelta
 
 from helper import build_session, fetch_window_adaptive
+from getNewToken import BatchAuth
+from customer_files import load_customers
 from processCaseInBrim import getCountOfCase, processDataRawToRealData
 from saveNewExcel import saveNewExcel
-from util import PipelineCancelled, check_cancelled, report_progress, update_message_status_box
+from util import check_cancelled, report_progress, update_message_status_box
 
 file_name = "output.xlsx"
 
@@ -146,7 +148,7 @@ def _prepare_run_context(self):
         return None
 
     ofc_cd = body.get("ofc_cd")
-    cust_cd_list = update_config_cust_cd(self, env) or []
+    cust_cd_list = body.get("cust_cd") or []
     customers_all = [c.get("cust_cd") for c in cust_cd_list if c.get("cust_cd")]
     if not customers_all:
         update_message_status_box(self, "No customer found for selected office/env.")
@@ -326,24 +328,26 @@ def _run_pipeline_threaded_legacy(self, optione1, start_time, runtime_cfg=None):
                         units_total=len(customers_all) * len(ranges), rows_received=0, parts_written=0)
         report_progress(self, progress)
 
+        auth = BatchAuth(self, headers)
+
         def worker(task):
             check_cancelled(self)
             bno, rno, batch_customers, (fm, to) = task
             session = build_session()
-            headers_local = dict(headers)
             body_local = dict(body)
 
             rows = fetch_window_adaptive(
                 self,
                 session,
                 base_url,
-                headers_local,
+                headers,
                 body_local,
                 office=office,
                 customers=batch_customers,
                 fm=fm,
                 to=to,
                 source_codes=source_codes,
+                auth=auth,
             )
             if rows:
                 df_tmp = pd.json_normalize(rows)
@@ -366,6 +370,9 @@ def _run_pipeline_threaded_legacy(self, optione1, start_time, runtime_cfg=None):
                     update_message_status_box(self, msg)
                 except Exception as e:
                     update_message_status_box(self, f"[ERR] {e}")
+                    for pending in futures:
+                        pending.cancel()
+                    raise
                 progress["tasks_done"] += 1
                 progress["units_done"] += len(futures[fut][2])
                 report_progress(self, progress)
@@ -392,7 +399,7 @@ def _run_pipeline_threaded_legacy(self, optione1, start_time, runtime_cfg=None):
 
 async def run_pipeline_async(self, optione1, start_time, runtime_cfg):
     from adaptive_throttle import AdaptiveThrottle, ConcurrencyController
-    from helper_async import build_async_client, fetch_window_adaptive_async
+    from helper_async import AsyncBatchAuth, build_async_client, fetch_window_adaptive_async
 
     update_message_status_box(self, "Calling API by 2-month windows + customer batches (async)...")
     try:
@@ -437,6 +444,7 @@ async def run_pipeline_async(self, optione1, start_time, runtime_cfg):
 
         task_queue = asyncio.Queue(maxsize=max(32, controller.max_workers * 3))
         rows_queue = asyncio.Queue(maxsize=max(16, controller.max_workers * 2))
+        auth = AsyncBatchAuth(self, headers)
 
         progress = {
             "tasks_done": 0,
@@ -501,7 +509,7 @@ async def run_pipeline_async(self, optione1, start_time, runtime_cfg):
                         self,
                         client,
                         base_url,
-                        dict(headers),
+                        headers,
                         dict(body),
                         office=office,
                         customers=batch_customers,
@@ -509,6 +517,7 @@ async def run_pipeline_async(self, optione1, start_time, runtime_cfg):
                         to=to,
                         source_codes=source_codes,
                         throttle=throttle,
+                        auth=auth,
                     )
                     completed = True
                     if rows:
@@ -517,8 +526,11 @@ async def run_pipeline_async(self, optione1, start_time, runtime_cfg):
                     else:
                         update_message_status_box(self, f"[NO DATA] b{bno} r{rno}")
                 except Exception as e:
-                    completed = True
+                    stats = throttle.snapshot()
+                    report_progress(self, {"error_rate": stats["error_rate"] * 100,
+                                           "p95_latency_ms": stats["p95_latency_ms"]})
                     update_message_status_box(self, f"[ERR] b{bno} r{rno}: {e}")
+                    raise
                 finally:
                     if completed:
                         progress["tasks_done"] += 1
@@ -580,10 +592,8 @@ async def run_pipeline_async(self, optione1, start_time, runtime_cfg):
                 if msg != "skip":
                     update_message_status_box(self, msg)
 
-        stop_tuner = asyncio.Event()
-
         async def tuner():
-            while not stop_tuner.is_set():
+            while True:
                 await asyncio.sleep(runtime_cfg["tune_interval_sec"])
                 stats = throttle.snapshot()
                 cur_c = controller.get_limit()
@@ -608,24 +618,21 @@ async def run_pipeline_async(self, optione1, start_time, runtime_cfg):
                     ),
                 )
 
+        async def finish_fetch(dispatcher_task, workers):
+            # Propagate a worker failure even when the dispatcher is blocked on a full queue.
+            await asyncio.gather(dispatcher_task, *workers)
+            await rows_queue.put("__STOP__")
+
         async with build_async_client() as client:
             writer_task = asyncio.create_task(writer())
             tuner_task = asyncio.create_task(tuner())
             dispatcher_task = asyncio.create_task(dispatcher())
             workers = [asyncio.create_task(worker(client)) for _ in range(controller.max_workers)]
 
-            children = [writer_task, tuner_task, dispatcher_task, *workers]
+            fetch_task = asyncio.create_task(finish_fetch(dispatcher_task, workers))
+            children = [writer_task, tuner_task, fetch_task, dispatcher_task, *workers]
             try:
-                await dispatcher_task
-                await task_queue.join()
-                await asyncio.gather(*workers)
-
-                await rows_queue.put("__STOP__")
-                await rows_queue.join()
-                await writer_task
-
-                stop_tuner.set()
-                await tuner_task
+                await asyncio.gather(fetch_task, writer_task)
             finally:
                 for task in children:
                     task.cancel()
@@ -784,13 +791,9 @@ def updateConfigSourceCode(self, config_file="config.json"):
         office = self.officeCode.currentText()
         from_date = self.fromDate.text().strip()
         to_date = self.toDtae.text().strip()
-        env = self.envCombobox.currentText().lower().strip()
-        with open("config.json", "r", encoding="utf-8") as f:
+        with open(config_file, "r", encoding="utf-8") as f:
             config_data = json.load(f)
-        with open(f"ofc_cd/{env}/" + office + ".txt", "r", encoding="utf-8") as f:
-            lines = f.readlines()
-        cust_codes = [line.strip() for line in lines if line.strip()]
-        cust_cd_list = [{"cust_cd": code} for code in cust_codes]
+        cust_cd_list = update_config_cust_cd(self)
 
         new_source_codes = []
         if self.MRI.isChecked():
@@ -815,21 +818,22 @@ def updateConfigSourceCode(self, config_file="config.json"):
 
     except Exception as e:
         update_message_status_box(self, f"Error updating config: {str(e)}")
+        if getattr(self, "skip_excel_export", False):
+            raise
         return None
 
 
 def update_config_cust_cd(self, config_file="config.json"):
-    try:
-        office = self.officeCode.currentText()
-        env = self.envCombobox.currentText().lower().strip()
-        with open(f"ofc_cd/{env}/" + office + ".txt", "r", encoding="utf-8") as f:
-            lines = f.readlines()
-        cust_codes = [line.strip() for line in lines if line.strip()]
-        cust_cd_list = [{"cust_cd": code} for code in cust_codes]
-        return cust_cd_list
-    except Exception as e:
-        print("Error updating config cust_cd:", str(e))
-        return None
+    office = self.officeCode.currentText()
+    env = self.envCombobox.currentText().strip().upper()
+    filename = getattr(self, "customer_file", None) or f"{office}.txt"
+    codes, duplicates = load_customers(
+        getattr(self, "customer_root", "."), env, filename, office, getattr(self, "customer_count", None)
+    )
+    update_message_status_box(
+        self, f"{env} · {filename} · Office {office} · {len(codes)} customer · bỏ qua {duplicates} dòng trùng"
+    )
+    return [{"cust_cd": code} for code in codes]
 
 
 def count_time(self, end_time, start_time):

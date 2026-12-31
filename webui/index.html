@@ -49,8 +49,8 @@
             <select id="env"></select>
           </div>
           <div class="field">
-            <label for="office">Office</label>
-            <select id="office"></select>
+            <label for="office" id="office-label">Office</label>
+            <select id="office" required></select>
           </div>
           <div class="field">
             <label for="from-date">Từ ngày</label>
@@ -65,6 +65,12 @@
           </div>
         </div>
 
+        <div id="customer-file-panel" hidden>
+          <div class="stats-strip mt-14">
+            <button type="button" id="refresh-customers">Quét lại file</button>
+            <span id="customer-summary" class="summary-chip" role="status"></span>
+          </div>
+        </div>
         <div class="field mt-14">
           <label>Nguồn dữ liệu</label>
           <div class="sources">
@@ -150,6 +156,17 @@
         <span class="section-tag">Step 3</span>
       </div>
 
+      <div class="toolbar">
+        <label for="filter-scope">Phạm vi lọc</label>
+        <select id="filter-scope">
+          <option value="job">Job đang mở</option>
+          <option value="TEST">Tất cả office · TEST</option>
+          <option value="STG">Tất cả office · STG</option>
+        </select>
+        <label for="filter-sheet">Sheet lọc</label>
+        <select id="filter-sheet"><option value="">Chưa có sheet</option></select>
+        <span id="filter-pool-info" class="muted">Sử dụng sheet của job đang mở.</span>
+      </div>
       <div class="mode-switch">
         <button class="mode-btn active" id="filter-mode-builder" type="button">Builder</button>
         <button class="mode-btn" id="filter-mode-raw" type="button">Raw</button>
@@ -227,7 +244,7 @@
 
         <div class="filter-card">
           <h3>Kiểm tra và áp dụng</h3>
-          <p>Group condition được áp trên sheet đang chọn ở tab Kết Quả.</p>
+          <p>Chọn sheet lọc ngay tại tab này. Kết quả sẽ mở sheet đó khi áp filter.</p>
 
           <div class="toolbar">
             <button id="btn-filter-validate" type="button">Kiểm tra</button>
@@ -240,6 +257,8 @@
           <div class="toolbar muted mt-12">
             <span>Biểu thức đang áp dụng:</span>
             <span id="filter-applied-expression" class="code-inline">(none)</span>
+            <span>Sheet đã áp:</span>
+            <span id="filter-applied-sheet" class="code-inline">(none)</span>
           </div>
           <div class="toolbar muted">
             <span>Số field khả dụng:</span>
@@ -336,6 +355,15 @@
             <h3>Yêu cầu dữ liệu</h3>
             <span>1 dòng / loại / bộ</span>
           </div>
+          <div class="test-field mb-12">
+            <label for="test-case-scope">Phạm vi tìm kiếm</label>
+            <select id="test-case-scope">
+              <option value="job">Job đang mở</option>
+              <option value="TEST">Tất cả office · TEST</option>
+              <option value="STG">Tất cả office · STG</option>
+            </select>
+            <span class="test-field-help" id="test-case-pool-info">Tìm từ dữ liệu cache đã hoàn tất.</span>
+          </div>
           <div class="test-source-grid">
             <div class="test-field">
               <label for="test-case-sheet">Sheet dữ liệu</label>
@@ -372,7 +400,7 @@
               <span id="test-case-group-context">Không áp Group condition.</span>
               <button id="btn-test-case-clear-filter" class="test-text-button" type="button">Xóa điều kiện</button>
             </div>
-            <p id="test-case-expression-help">Điều kiện áp cho từng dòng trước khi tìm bộ. Khớp loại chính xác, không phân biệt hoa/thường.</p>
+            <p id="test-case-expression-help">Điều kiện áp cho từng dòng trước khi tìm bộ, kể cả khi tìm trên nhiều office. Khớp loại chính xác, không phân biệt hoa/thường.</p>
           </section>
         </div>
 
@@ -441,8 +469,9 @@
 
       <div class="toolbar">
         <select id="sheet"><option value="">Chưa có sheet</option></select>
+        <span id="results-scope-label" class="summary-chip">Job đang mở</span>
         <button id="btn-refresh-sheets" type="button">Nạp lại sheet</button>
-        <button id="btn-download" type="button" disabled>Xuất Excel</button>
+        <button id="btn-download" type="button" disabled title="Xuất tất cả dòng khớp filter và tìm kiếm của sheet đang xem">Xuất Excel kết quả</button>
       </div>
       <p class="muted">all_cases chứa dữ liệu đã loại dòng trùng và các cờ CASE_*. All Sheets cộng số dòng của mọi sheet, gồm cả dòng đã xuất hiện ở sheet khác.</p>
 
@@ -493,6 +522,7 @@
       <div class="toolbar">
         <button id="btn-history" type="button">Làm mới lịch sử</button>
       </div>
+      <div id="history-feedback" class="muted mb-12" role="status" aria-live="polite">Lịch sử chỉ hiển thị job Success. Job Fail/Canceled được dọn dữ liệu tự động.</div>
       <div class="table-wrap">
         <table id="history-table"></table>
       </div>
@@ -605,6 +635,7 @@
         mode: "builder",
         active: false,
         appliedExpression: "",
+        appliedSheet: "",
         builderClauses: [],
         lastValidated: null
       };
@@ -625,6 +656,7 @@
     const MAX_LOG_LINES = 5000;
 
     const state = {
+      customerFiles: null,
       activeJobId: null,
       logOffset: 0,
       logLines: [],
@@ -635,12 +667,19 @@
       batchPollHandle: null,
       batchRefreshRequested: false,
       batchMutationVersion: 0,
+      historyLoadVersion: 0,
+      historyDeleting: new Set(),
       logPaused: false,
       activeJob: null,
       page: 1,
       pageSize: 100,
       resultsView: "rows",
       sheetItems: [],
+      filterScope: "job",
+      poolSheetItems: [],
+      filterRequestVersion: 0,
+      resultRequestId: 0,
+      resultExportContext: null,
       allSheetsName: ALL_SHEETS_FALLBACK,
       currentResult: null,
       rowResult: null,
@@ -859,37 +898,78 @@
       );
     }
 
+    function filterSourceId() {
+      return state.filterScope === "job" ? state.activeJobId : `pool-${state.filterScope}`;
+    }
+
+    function resultSheetItems() {
+      return state.filterScope === "job" ? state.sheetItems : state.poolSheetItems;
+    }
+
     function currentSheetValue() {
       const selected = document.getElementById("sheet").value;
-      return state.sheetItems.some(item => item.name === selected) ? selected : defaultSheet();
+      return resultSheetItems().some(item => item.name === selected) ? selected : defaultSheet();
     }
 
     function currentSheetLabel() {
       const selected = currentSheetValue();
-      const item = state.sheetItems.find(entry => entry.name === selected);
+      const item = resultSheetItems().find(entry => entry.name === selected);
       return item?.label || selected || "(none)";
     }
 
     function currentSheetColumns() {
       const selected = currentSheetValue();
-      const item = state.sheetItems.find(entry => entry.name === selected);
+      const item = resultSheetItems().find(entry => entry.name === selected);
       return Array.isArray(item?.columns) ? item.columns.filter(Boolean) : [];
     }
 
-    function defaultSheet() {
-      const preferred = state.sheetItems.find(item => item.name === ALL_CASES_SHEET)
-        || state.sheetItems.find(item => !item.is_virtual);
-      return preferred ? preferred.name : (state.sheetItems[0]?.name || "");
+    function filterSheetValue() {
+      const selected = document.getElementById("filter-sheet").value;
+      return resultSheetItems().some(item => item.name === selected) ? selected : defaultSheet();
+    }
+
+    function filterSheetLabel() {
+      const selected = filterSheetValue();
+      const item = resultSheetItems().find(entry => entry.name === selected);
+      return item?.label || selected || "(none)";
+    }
+
+    function filterSheetColumns() {
+      const item = resultSheetItems().find(entry => entry.name === filterSheetValue());
+      return Array.isArray(item?.columns) ? item.columns.filter(Boolean) : [];
+    }
+
+    function updateFilterPoolInfo() {
+      if (state.filterScope === "job") return;
+      const item = resultSheetItems().find(entry => entry.name === filterSheetValue());
+      document.getElementById("filter-pool-info").textContent = item
+        ? `${item.pool_jobs} job · ${item.pool_offices.length} office · số dòng có thể lặp giữa các job.`
+        : `Chưa có job ${state.filterScope} hoàn tất.`;
+    }
+
+    function resultFilterExpression() {
+      return state.filter.appliedSheet === currentSheetValue() ? state.filter.appliedExpression : "";
+    }
+
+    function resultGrouping() {
+      return state.filter.appliedSheet === currentSheetValue() ? state.grouping.applied : null;
+    }
+
+    function defaultSheet(items = resultSheetItems()) {
+      const preferred = items.find(item => item.name === ALL_CASES_SHEET)
+        || items.find(item => !item.is_virtual);
+      return preferred ? preferred.name : (items[0]?.name || "");
     }
 
     function updateAppliedFilterUi() {
       syncAppliedFilterState();
-      setFilterStatus(state.filter.active);
+      setFilterStatus(Boolean(resultFilterExpression() || resultGrouping()));
       document.getElementById("filter-applied-expression").textContent = state.filter.appliedExpression || "(none)";
+      document.getElementById("filter-applied-sheet").textContent = state.filter.appliedSheet || "(none)";
       document.getElementById("grouping-applied-summary").textContent = describeGroupingConfig(state.grouping.applied);
-      document.getElementById("grouping-sheet-context").textContent = currentSheetLabel();
-      document.getElementById("results-grouping-summary").textContent = state.grouping.applied
-        ? `Đang áp group condition trên ${currentSheetLabel()}: ${describeGroupingConfig(state.grouping.applied)}`
+      document.getElementById("grouping-sheet-context").textContent = filterSheetLabel();
+      document.getElementById("results-grouping-summary").textContent = resultGrouping()
+        ? `Đang áp group condition trên ${currentSheetLabel()}: ${describeGroupingConfig(resultGrouping())}`
         : "Bật group condition ở tab Filter rồi bấm Áp filter để xem Grouped.";
       syncGroupedSearchState();
       syncUtilityLookupContext();
@@ -931,16 +1011,68 @@
       return String(value || "").replace(/-/g, "");
     }
 
+    function selectedCustomerFile() {
+      const env = document.getElementById("env").value;
+      const filename = document.getElementById("office").value;
+      return state.customerFiles?.[env]?.find(file => file.filename === filename);
+    }
+
+    function customerFileLabel(file) {
+      if (!file.customer_file) return file.office_code || "";
+      return `${file.customer_file} · ${formatNumber(file.customer_count)} customer`;
+    }
+
+    function showCustomerSummary() {
+      const file = selectedCustomerFile();
+      const duplicates = file?.duplicate_count ? ` · Bỏ qua ${formatNumber(file.duplicate_count)} dòng trùng` : "";
+      document.getElementById("customer-summary").textContent = !file
+        ? "Chọn file customer trong môi trường hiện tại."
+        : file.error || `Office ${file.office_code} · ${file.filename} · ${formatNumber(file.customer_count)} customer${duplicates}`;
+    }
+
     async function loadMeta() {
       try {
         const data = await api("/api/v1/meta/options");
         const envSelect = document.getElementById("env");
         envSelect.innerHTML = (data.envs || []).map(value => `<option value="${escapeAttr(value)}">${escapeHtml(value)}</option>`).join("");
-        const renderOffice = () => {
-          const offices = data.offices?.[envSelect.value] || [];
-          document.getElementById("office").innerHTML = offices.map(value => `<option value="${escapeAttr(value)}">${escapeHtml(value)}</option>`).join("");
+        const officeSelect = document.getElementById("office");
+        state.customerFiles = data.customer_files || null;
+        const renderOffice = (previousOffice) => {
+          const files = state.customerFiles?.[envSelect.value];
+          const offices = files ? files.map(file => file.filename) : data.offices?.[envSelect.value] || [];
+          // Only the initial page load may default to the first office.
+          const selected = previousOffice ?? offices[0];
+          const placeholder = offices.length ? "Chọn lại Office" : "Chưa có Office";
+          officeSelect.innerHTML = `<option value="" disabled>${placeholder}</option>` +
+            offices.map((value, index) => {
+              const file = files?.[index];
+              const count = file ? ` · ${formatNumber(file.customer_count)} customer` : "";
+              return `<option value="${escapeAttr(value)}">${escapeHtml(value)}${count}</option>`;
+            }).join("");
+          officeSelect.value = offices.includes(selected) ? selected : "";
+          if (files) showCustomerSummary();
         };
-        envSelect.addEventListener("change", renderOffice);
+        if (state.customerFiles) {
+          document.getElementById("office-label").textContent = "Office / file customer";
+          document.getElementById("customer-file-panel").hidden = false;
+          officeSelect.addEventListener("change", showCustomerSummary);
+          const refresh = document.getElementById("refresh-customers");
+          refresh.onclick = async () => {
+            refresh.disabled = true;
+            try {
+              const latest = await api("/api/v1/meta/options");
+              if (!latest.customer_files) throw new Error("Backend chưa hỗ trợ quét file.");
+              state.customerFiles = latest.customer_files;
+              renderOffice(officeSelect.value);
+              setBox("run-msg", "Đã quét lại file customer.", "ok");
+            } catch (error) {
+              setBox("run-msg", `Không thể quét lại file: ${error.message}`, "error");
+            } finally {
+              refresh.disabled = false;
+            }
+          };
+        }
+        envSelect.addEventListener("change", () => renderOffice(officeSelect.value));
         renderOffice();
       } catch (error) {
         setBox("run-msg", `Không thể nạp cấu hình: ${error.message}`, "error");
@@ -949,6 +1081,16 @@
 
     async function startJob(event) {
       event.preventDefault();
+      const file = selectedCustomerFile();
+      const office = state.customerFiles ? file?.office_code : document.getElementById("office").value;
+      if (!office) {
+        setBox("run-msg", "Hãy chọn Office cho môi trường hiện tại.", "error");
+        return;
+      }
+      if (file && !file.customer_count) {
+        setBox("run-msg", file.error || "File không có mã customer.", "error");
+        return;
+      }
       syncDateInputs();
       const fromInput = document.getElementById("from-date");
       const toInput = document.getElementById("to-date");
@@ -965,7 +1107,8 @@
       }
       const payload = {
         env: document.getElementById("env").value,
-        office_code: document.getElementById("office").value,
+        office_code: office,
+        ...(file ? {customer_file: file.filename, customer_count: file.customer_count} : {}),
         from_date: formatDateForPayload(fromInput.value),
         to_date: formatDateForPayload(toInput.value),
         source_types: selectedSources()
@@ -982,6 +1125,7 @@
         try { localStorage.setItem("toolreadjson.activeJobId", state.activeJobId); } catch (_) {}
         state.logOffset = 0;
         state.sheetItems = [];
+        resetFilterScope();
         renderSheetOptions();
         resetTestCaseSearch();
         resetFilterState();
@@ -1023,7 +1167,7 @@
         const progress = job.progress || {};
         const id = escapeAttr(job.job_id);
         const cancelable = ["pending", "queued", "running"].includes(job.status);
-        return `<tr class="${job.job_id === state.activeJobId ? "batch-selected" : ""}"><td><strong>${escapeHtml(job.job_id)}</strong><br><small>${escapeHtml(formatVietnamDateTime(job.created_at))}</small></td><td>${escapeHtml(payload.office_code)} · ${escapeHtml(payload.env)}<br><small>${escapeHtml(payload.from_date)} → ${escapeHtml(payload.to_date)}<br>${escapeHtml((payload.source_types || []).join(", "))}</small></td><td><span class="status-pill status-${escapeAttr(job.status)}">${escapeHtml(batchStatusLabel(job.status))}</span>${job.queue_position ? `<br><small>Vị trí #${job.queue_position}</small>` : ""}<br><small>${escapeHtml(progress.stage || "")}</small></td><td>${formatNumber(progress.tasks_done)} / ${formatNumber(progress.tasks_total)} tasks<br><small>${formatNumber(progress.rows_received)} dòng</small></td><td>${job.started_at ? `Chạy ${durationLabel(job.elapsed_seconds)}` : `Chờ ${durationLabel(job.waiting_seconds)}`}</td><td><div class="batch-actions"><button type="button" data-monitor-job="${id}">Xem tiến độ / log</button>${cancelable ? `<button type="button" data-batch-action="cancel" data-job-id="${id}">${job.status === "running" ? "Dừng" : "Hủy"}</button>` : ""}${["failed", "canceled"].includes(job.status) ? `<button type="button" data-batch-action="retry" data-job-id="${id}">Chạy lại</button>` : ""}${job.status === "succeeded" ? `<button type="button" data-batch-results="${id}">Kết quả</button>` : ""}</div></td></tr>`;
+        return `<tr class="${job.job_id === state.activeJobId ? "batch-selected" : ""}"><td><strong>${escapeHtml(job.job_id)}</strong><br><small>${escapeHtml(formatVietnamDateTime(job.created_at))}</small></td><td>${escapeHtml(customerFileLabel(payload))} · ${escapeHtml(payload.env)}<br><small>${escapeHtml(payload.from_date)} → ${escapeHtml(payload.to_date)}<br>${escapeHtml((payload.source_types || []).join(", "))}</small></td><td><span class="status-pill status-${escapeAttr(job.status)}">${escapeHtml(batchStatusLabel(job.status))}</span>${job.queue_position ? `<br><small>Vị trí #${job.queue_position}</small>` : ""}<br><small>${escapeHtml(progress.stage || "")}</small></td><td>${formatNumber(progress.tasks_done)} / ${formatNumber(progress.tasks_total)} tasks<br><small>${formatNumber(progress.rows_received)} dòng</small></td><td>${job.started_at ? `Chạy ${durationLabel(job.elapsed_seconds)}` : `Chờ ${durationLabel(job.waiting_seconds)}`}</td><td><div class="batch-actions"><button type="button" data-monitor-job="${id}">Xem tiến độ / log</button>${cancelable ? `<button type="button" data-batch-action="cancel" data-job-id="${id}">${job.status === "running" ? "Dừng" : "Hủy"}</button>` : ""}${["failed", "canceled"].includes(job.status) ? `<button type="button" data-batch-action="retry" data-job-id="${id}">Chạy lại</button>` : ""}${job.status === "succeeded" ? `<button type="button" data-batch-results="${id}">Kết quả</button>` : ""}</div></td></tr>`;
       }).join("") : '<tr><td colspan="6">Không có batch khớp bộ lọc. Chọn “Tất cả” để xem các batch gần đây.</td></tr>'}</tbody>`;
     }
 
@@ -1104,7 +1248,7 @@
       const payload = job.payload || {};
       const progress = job.progress || {};
       document.getElementById("batch-detail-title").textContent = `Batch ${job.job_id} · ${batchStatusLabel(job.status)}`;
-      document.getElementById("batch-detail-meta").textContent = `${payload.office_code || ""} · ${payload.env || ""} · ${payload.from_date || ""} → ${payload.to_date || ""} · ${(payload.source_types || []).join(", ")} | Bắt đầu: ${formatVietnamDateTime(job.started_at) || "chưa chạy"} | Kết thúc: ${formatVietnamDateTime(job.finished_at) || "—"}`;
+      document.getElementById("batch-detail-meta").textContent = `${customerFileLabel(payload)} · ${payload.env || ""} · ${payload.from_date || ""} → ${payload.to_date || ""} · ${(payload.source_types || []).join(", ")} | Bắt đầu: ${formatVietnamDateTime(job.started_at) || "chưa chạy"} | Kết thúc: ${formatVietnamDateTime(job.finished_at) || "—"}`;
       const cancel = document.getElementById("btn-batch-cancel");
       cancel.disabled = !["pending", "queued", "running"].includes(job.status);
       cancel.textContent = job.status === "running" ? "Dừng batch" : job.status === "canceling" ? "Đang dừng..." : "Hủy batch";
@@ -1210,23 +1354,19 @@
     }
 
     function renderSheetOptions(preferredSheet = "") {
-      const select = document.getElementById("sheet");
-      const current = select.value;
-      if (!state.sheetItems.length) {
-        select.innerHTML = '<option value="">Chưa có sheet</option>';
-        select.value = "";
-        return;
-      }
-      select.innerHTML = state.sheetItems.map(item => {
+      const items = resultSheetItems();
+      document.getElementById("results-scope-label").textContent = state.filterScope === "job" ? "Job đang mở" : `Tất cả office · ${state.filterScope}`;
+      const options = items.length ? items.map(item => {
         const label = `${item.label || item.name} (${formatNumber(item.total_rows)} rows)`;
         return `<option value="${escapeAttr(item.name)}">${escapeHtml(label)}</option>`;
-      }).join("");
-      const next = preferredSheet && state.sheetItems.some(item => item.name === preferredSheet)
-        ? preferredSheet
-        : current && state.sheetItems.some(item => item.name === current)
-          ? current
-          : defaultSheet();
-      if (next) select.value = next;
+      }).join("") : '<option value="">Chưa có sheet</option>';
+      for (const id of ["sheet", "filter-sheet"]) {
+        const select = document.getElementById(id);
+        const current = select.value;
+        select.innerHTML = options;
+        const requested = id === "sheet" && preferredSheet ? preferredSheet : current;
+        select.value = items.some(item => item.name === requested) ? requested : defaultSheet();
+      }
     }
 
     async function loadSheets() {
@@ -1242,14 +1382,70 @@
           ? output.items
           : (output.sheets || []).map(name => ({ name, label: name, total_rows: 0, is_virtual: false, columns: [] }));
         state.allSheetsName = output.all_sheets_name || ALL_SHEETS_FALLBACK;
-        renderSheetOptions();
         syncTestCaseSheets();
+        if (state.filterScope !== "job") return;
+        renderSheetOptions();
         await reconcileAppliedContextForCurrentSheet();
         syncDownloadState();
         if (state.sheetItems.length) await reloadCurrentResultsView();
         else setBox("results-msg", "Không tìm thấy dữ liệu sheet.", "warn");
       } catch (error) {
         setBox("results-msg", `Không thể nạp sheet: ${error.message}`, "error");
+      }
+    }
+
+    function resetFilterScope() {
+      state.filterRequestVersion += 1;
+      state.filterScope = "job";
+      state.poolSheetItems = [];
+      document.getElementById("filter-scope").value = "job";
+      document.getElementById("filter-sheet").value = "";
+      document.getElementById("filter-pool-info").textContent = "Sử dụng sheet của job đang mở.";
+    }
+
+    async function changeFilterScope(scope) {
+      const sameScope = state.filterScope === scope;
+      const previousFilterSheet = sameScope ? filterSheetValue() : "";
+      const previousResultSheet = sameScope ? currentSheetValue() : "";
+      const version = ++state.filterRequestVersion;
+      state.filterScope = scope;
+      state.poolSheetItems = [];
+      document.getElementById("sheet").value = "";
+      document.getElementById("filter-sheet").value = "";
+      resetResultCaches();
+      resetUtilityLookupView("Phạm vi lọc đã đổi. Hãy tra dòng lại.");
+      state.page = 1;
+      renderSheetOptions();
+      const info = document.getElementById("filter-pool-info");
+      try {
+        if (scope !== "job") {
+          info.textContent = "Đang nạp pool...";
+          syncDownloadState();
+          const output = await api(`/api/v1/jobs/${filterSourceId()}/sheets`);
+          if (version !== state.filterRequestVersion) return;
+          state.poolSheetItems = output.items || [];
+        } else {
+          info.textContent = "Sử dụng sheet của job đang mở.";
+        }
+        renderSheetOptions(previousResultSheet);
+        if (resultSheetItems().some(item => item.name === previousFilterSheet)) document.getElementById("filter-sheet").value = previousFilterSheet;
+        updateFilterPoolInfo();
+        if (!resultSheetItems().length) {
+          populateBuilderFields([]);
+          syncGroupingControlsState([]);
+          setBox("results-msg", "Chưa có dữ liệu trong phạm vi đã chọn.", "warn");
+          syncDownloadState();
+          return;
+        }
+        await reconcileAppliedContextForCurrentSheet();
+        if (version !== state.filterRequestVersion) return;
+        syncDownloadState();
+        setResultsView(resultGrouping() ? "grouped" : "rows");
+        await reloadCurrentResultsView();
+      } catch (error) {
+        if (version !== state.filterRequestVersion) return;
+        info.textContent = `Không tải được phạm vi: ${error.message}`;
+        setBox("filter-feedback", info.textContent, "error");
       }
     }
 
@@ -1327,7 +1523,7 @@
       document.getElementById("btn-group-distinct-add").disabled = !columns.some(column => !groups.includes(column) && !fields.includes(column));
     }
 
-    function syncGroupingControlsState(columns = currentSheetColumns()) {
+    function syncGroupingControlsState(columns = filterSheetColumns()) {
       const list = normalizeGroupFields(columns || []);
       document.getElementById("group-enabled").checked = Boolean(state.grouping.enabled);
       document.getElementById("group-min-distinct").value = String(Math.max(2, Number(state.grouping.minDistinct || 2)));
@@ -1335,12 +1531,12 @@
       state.grouping.distinctFields = preferredDistinctFields(list, state.grouping.groupFields);
       renderGroupFieldSelectors(list);
       renderDistinctFieldSelectors(list);
-      document.getElementById("grouping-sheet-context").textContent = currentSheetLabel();
+      document.getElementById("grouping-sheet-context").textContent = filterSheetLabel();
       syncGroupedSearchState();
     }
 
     function addDistinctFieldSelector() {
-      const columns = currentSheetColumns();
+      const columns = filterSheetColumns();
       const fields = getDraftDistinctFields();
       const groups = getDraftGroupFields();
       const next = columns.find(column => !groups.includes(column) && !fields.includes(column));
@@ -1351,7 +1547,7 @@
     }
 
     function addGroupFieldSelector() {
-      const columns = currentSheetColumns();
+      const columns = filterSheetColumns();
       const fields = getDraftGroupFields();
       const distinct = getDraftDistinctFields();
       const next = columns.find(column => !distinct.includes(column) && !fields.includes(column));
@@ -1368,7 +1564,7 @@
       const fields = getDraftGroupFields();
       if (fields.length <= 1) return;
       state.grouping.groupFields = fields.filter((_, fieldIndex) => fieldIndex !== index);
-      syncGroupingControlsState(currentSheetColumns());
+      syncGroupingControlsState(filterSheetColumns());
       clearGroupingValidation();
     }
 
@@ -1389,7 +1585,7 @@
       const distinctSelect = distinctSelects[0];
       const distinctFields = getDraftDistinctFields();
       const minInput = document.getElementById("group-min-distinct");
-      const columns = currentSheetColumns();
+      const columns = filterSheetColumns();
       const minDistinct = Number(minInput.value || 0);
 
       const fail = (element, fieldMessage, feedbackMessage) => {
@@ -1398,8 +1594,8 @@
         return { enabled: true, valid: false, config: null };
       };
 
-      if (!state.activeJobId) return fail(firstSelect, "Hãy mở hoặc chạy một job trước.", "Hãy mở hoặc chạy một job trước khi cấu hình Group condition.");
-      if (!currentSheetValue()) return fail(document.getElementById("sheet"), "Hãy chọn sheet trước.", "Hãy chọn sheet trước khi cấu hình Group condition.");
+      if (!filterSourceId()) return fail(firstSelect, "Hãy chọn phạm vi lọc trước.", "Hãy mở job hoặc chọn pool trước khi cấu hình Group condition.");
+      if (!filterSheetValue()) return fail(document.getElementById("filter-sheet"), "Hãy chọn sheet trước.", "Hãy chọn sheet trước khi cấu hình Group condition.");
       if (!columns.length) return fail(firstSelect, "Chưa có field để group.", "Chưa có field để group. Hãy nạp sheet trước.");
       if (!fields.length) return fail(firstSelect, "Phải có ít nhất một Group field.", "Phải chọn ít nhất một Group field.");
       if (selects.length !== fields.length) return fail(firstSelect, "Group fields không được trùng nhau.", "Group fields không được trùng nhau.");
@@ -1511,15 +1707,17 @@
     }
 
     async function validateExpressionForSheet(expression, sheet) {
-      return api(`/api/v1/jobs/${state.activeJobId}/filter/validate`, {
+      return api(`/api/v1/jobs/${filterSourceId()}/filter/validate`, {
         method: "POST",
-        body: JSON.stringify({ expression, sheet: sheet || currentSheetValue() || state.allSheetsName })
+        body: JSON.stringify({ expression, sheet: sheet || filterSheetValue() || state.allSheetsName })
       });
     }
 
     async function validateFilterSetup({ showFeedback = true } = {}) {
-      if (!state.activeJobId) {
-        if (showFeedback) setBox("filter-feedback", "Hãy mở một job đã hoàn tất trước.", "error");
+      const selectedSheet = filterSheetValue();
+      const version = state.filterRequestVersion;
+      if (!filterSourceId() || !selectedSheet) {
+        if (showFeedback) setBox("filter-feedback", "Hãy mở job đã hoàn tất hoặc chọn pool có dữ liệu.", "error");
         return null;
       }
       const expression = getCurrentDraftExpression();
@@ -1532,12 +1730,13 @@
       };
       if (expression) {
         try {
-          rawValidation = await validateExpressionForSheet(expression, currentSheetValue());
+          rawValidation = await validateExpressionForSheet(expression, selectedSheet);
         } catch (error) {
           if (showFeedback) setBox("filter-feedback", `Kiểm tra biểu thức thất bại: ${error.message}`, "error");
           return null;
         }
       }
+      if (version !== state.filterRequestVersion || selectedSheet !== filterSheetValue()) return null;
       if (!rawValidation.valid) {
         if (showFeedback) setBox("filter-feedback", `Biểu thức không hợp lệ.\n${(rawValidation.errors || []).join("; ")}`, "error");
         return null;
@@ -1552,18 +1751,22 @@
         messages.push(hasGrouping ? `Group condition hợp lệ:\n${describeGroupingConfig(groupingValidation.config)}` : "Group condition đang tắt.");
         setBox("filter-feedback", messages.join("\n"), hasRaw || hasGrouping ? "ok" : "warn");
       }
-      return { rawValidation, groupingValidation, hasRaw, hasGrouping };
+      return { rawValidation, groupingValidation, hasRaw, hasGrouping, sheet: selectedSheet };
     }
 
     async function applyFilter() {
+      const version = state.filterRequestVersion;
       const validation = await validateFilterSetup({ showFeedback: true });
-      if (!validation) return;
+      if (!validation || version !== state.filterRequestVersion) return;
+      renderSheetOptions(validation.sheet);
+      syncLookupFieldOptions(currentSheetColumns());
       if (!validation.hasRaw && !validation.hasGrouping) {
         await clearFilter();
         activateTab("results");
         return;
       }
       state.filter.appliedExpression = validation.rawValidation.normalized_expression || "";
+      state.filter.appliedSheet = validation.sheet;
       state.grouping.applied = validation.groupingValidation.config;
       updateAppliedFilterUi();
       resetResultCaches();
@@ -1647,11 +1850,11 @@
     }
 
     async function applyCaseCombo() {
-      if (!state.activeJobId) {
-        setBox("filter-feedback", "Hãy mở một job đã hoàn tất trước.", "error");
+      if (!filterSourceId()) {
+        setBox("filter-feedback", "Hãy mở job đã hoàn tất hoặc chọn pool trước.", "error");
         return;
       }
-      const hasAllCases = state.sheetItems.some(s => s.name === ALL_CASES_SHEET);
+      const hasAllCases = resultSheetItems().some(s => s.name === ALL_CASES_SHEET);
       if (!hasAllCases) {
         setBox("filter-feedback", "Job này chưa có sheet 'all_cases'. Hãy chạy lại batch để sinh các cột CASE_*.", "error");
         return;
@@ -1662,12 +1865,13 @@
         return;
       }
       // Cột CASE_* chỉ có trên sheet all_cases -> tự chuyển sheet.
-      const sheetSel = document.getElementById("sheet");
+      const sheetSel = document.getElementById("filter-sheet");
       if (sheetSel.value !== ALL_CASES_SHEET) {
         sheetSel.value = ALL_CASES_SHEET;
         resetResultCaches();
-        populateBuilderFields(currentSheetColumns());
-        syncGroupingControlsState(currentSheetColumns());
+        populateBuilderFields(filterSheetColumns());
+        syncGroupingControlsState(filterSheetColumns());
+        updateFilterPoolInfo();
       }
       // Dùng Raw expression, tắt group condition để không lẫn.
       document.getElementById("group-enabled").checked = false;
@@ -1684,7 +1888,7 @@
       resetUtilityLookupView("Đã xóa filter áp dụng.");
       if (state.resultsView === "grouped") setResultsView("rows");
       state.page = 1;
-      if (reload && state.activeJobId && state.sheetItems.length) await loadResults();
+      if (reload && filterSourceId() && resultSheetItems().length) await loadResults();
     }
 
     function resetFilterState() {
@@ -1698,20 +1902,30 @@
       document.getElementById("group-min-distinct").value = "2";
       document.getElementById("group-search-text").value = "";
       rebuildBuilderPreview();
-      syncGroupingControlsState(currentSheetColumns());
+      syncGroupingControlsState(filterSheetColumns());
       updateAppliedFilterUi();
       setBox("filter-feedback", "Chưa có filter được áp dụng.", "warn");
     }
 
     async function reconcileAppliedContextForCurrentSheet() {
-      const columns = currentSheetColumns();
-      populateBuilderFields(columns);
-      syncGroupingControlsState(columns);
+      const version = state.filterRequestVersion;
+      populateBuilderFields(filterSheetColumns());
+      syncGroupingControlsState(filterSheetColumns());
       const warnings = [];
+      const appliedSheet = resultSheetItems().find(item => item.name === state.filter.appliedSheet);
+      const columns = appliedSheet?.columns || [];
+
+      if (state.filter.appliedSheet && !appliedSheet) {
+        state.filter.appliedExpression = "";
+        state.grouping.applied = null;
+        state.filter.appliedSheet = "";
+        warnings.push("Sheet đã áp filter không có trong phạm vi này. Hãy áp lại điều kiện.");
+      }
 
       if (state.filter.appliedExpression) {
         try {
-          const validation = await validateExpressionForSheet(state.filter.appliedExpression, currentSheetValue());
+          const validation = await validateExpressionForSheet(state.filter.appliedExpression, state.filter.appliedSheet);
+          if (version !== state.filterRequestVersion) return;
           if (!validation.valid) {
             state.filter.appliedExpression = "";
             warnings.push("Raw filter cũ không hợp lệ trên sheet mới và đã được tắt.");
@@ -1719,6 +1933,7 @@
             state.filter.appliedExpression = validation.normalized_expression || state.filter.appliedExpression;
           }
         } catch (error) {
+          if (version !== state.filterRequestVersion) return;
           state.filter.appliedExpression = "";
           warnings.push(`Không thể giữ Raw filter: ${error.message}`);
         }
@@ -1733,22 +1948,24 @@
           && getConfigDistinctFields(applied).every(field => columns.includes(field) && !groupFields.includes(field));
         if (!valid) {
           state.grouping.applied = null;
-          state.grouping.enabled = false;
           warnings.push("Sheet mới không hỗ trợ Group condition cũ. Hãy chọn lại Group fields.");
         }
       }
 
       updateAppliedFilterUi();
-      syncGroupingControlsState(columns);
-      syncLookupFieldOptions(columns);
+      syncLookupFieldOptions(currentSheetColumns());
+      if (state.resultsView === "grouped" && !resultGrouping()) setResultsView("rows");
       if (warnings.length) setBox("filter-feedback", warnings.join("\n"), "warn");
     }
 
     function resetResultCaches() {
+      state.resultRequestId += 1;
+      state.resultExportContext = null;
       state.currentResult = null;
       state.rowResult = null;
       state.groupResult = null;
       document.getElementById("results-table").innerHTML = "";
+      syncDownloadState();
     }
 
     function setResultsView(mode) {
@@ -1765,9 +1982,9 @@
       const runButton = document.getElementById("btn-group-run");
       const resetButton = document.getElementById("btn-group-reset");
       const enabled = state.resultsView === "grouped"
-        && Boolean(state.activeJobId)
+        && Boolean(filterSourceId())
         && Boolean(currentSheetValue())
-        && Boolean(state.grouping.applied);
+        && Boolean(resultGrouping());
       input.disabled = !enabled;
       runButton.disabled = !enabled;
       resetButton.disabled = !enabled && !input.value.trim();
@@ -1781,7 +1998,7 @@
         ? list.map(column => `<option value="${escapeAttr(column)}">${escapeHtml(column)}</option>`).join("")
         : '<option value="">Chưa có field</option>';
       select.value = list.includes(current) ? current : (list[0] || "");
-      const enabled = state.resultsView === "rows" && list.length > 0 && Boolean(state.activeJobId);
+      const enabled = state.resultsView === "rows" && list.length > 0 && Boolean(filterSourceId());
       select.disabled = !enabled;
       document.getElementById("search-text").disabled = !enabled;
       document.getElementById("btn-search").disabled = !enabled;
@@ -1832,6 +2049,7 @@
       updatePagination(payload);
       updateResultStats(payload);
       const notes = [];
+      if (payload.pool_env) notes.push(`Pool ${payload.pool_env}: ${payload.pool_jobs} job, số dòng có thể lặp giữa các job`);
       if (payload.normalized_filter_expression) notes.push(`Filter: ${payload.normalized_filter_expression}`);
       if (payload.group_enabled) notes.push(`Group: ${groupLabelFromPayload(payload)} -> ${getConfigDistinctFields(payload).join(" + ")}, min = ${payload.min_distinct}`);
       setBox(
@@ -1860,7 +2078,12 @@
     }
 
     async function loadResults() {
-      if (!state.activeJobId || !currentSheetValue()) {
+      const source = filterSourceId();
+      const version = state.filterRequestVersion;
+      const requestId = ++state.resultRequestId;
+      state.resultExportContext = null;
+      syncDownloadState();
+      if (!source || !currentSheetValue()) {
         setBox("results-msg", "Chưa có job hoặc sheet để nạp.", "warn");
         return;
       }
@@ -1872,18 +2095,25 @@
           search: document.getElementById("search-text").value.trim(),
           search_field: document.getElementById("search-field").value || "INV_NO"
         });
-        if (state.filter.appliedExpression) query.set("filter_expr", state.filter.appliedExpression);
-        appendGroupingQuery(query, state.grouping.applied);
-        const output = await api(`/api/v1/jobs/${state.activeJobId}/results?${query.toString()}`);
+        if (resultFilterExpression()) query.set("filter_expr", resultFilterExpression());
+        appendGroupingQuery(query, resultGrouping());
+        const output = await api(`/api/v1/jobs/${source}/results?${query.toString()}`);
+        if (version !== state.filterRequestVersion || requestId !== state.resultRequestId || source !== filterSourceId()) return;
         state.page = output.page || 1;
         renderResultsPayload(output);
+        rememberResultExport(source, "rows", query, output);
       } catch (error) {
-        setBox("results-msg", `Tải kết quả thất bại: ${error.message}`, "error");
+        if (version === state.filterRequestVersion && requestId === state.resultRequestId) setBox("results-msg", `Tải kết quả thất bại: ${error.message}`, "error");
       }
     }
 
     async function loadGroupedResults() {
-      if (!state.grouping.applied) {
+      const source = filterSourceId();
+      const version = state.filterRequestVersion;
+      const requestId = ++state.resultRequestId;
+      state.resultExportContext = null;
+      syncDownloadState();
+      if (!resultGrouping()) {
         setBox("results-msg", "Bật Group condition ở tab Filter trước.", "warn");
         return;
       }
@@ -1894,13 +2124,15 @@
           page_size: String(state.pageSize),
           search: document.getElementById("group-search-text").value.trim()
         });
-        if (state.filter.appliedExpression) query.set("filter_expr", state.filter.appliedExpression);
-        appendGroupingQuery(query, state.grouping.applied);
-        const output = await api(`/api/v1/jobs/${state.activeJobId}/grouped-results?${query.toString()}`);
+        if (resultFilterExpression()) query.set("filter_expr", resultFilterExpression());
+        appendGroupingQuery(query, resultGrouping());
+        const output = await api(`/api/v1/jobs/${source}/grouped-results?${query.toString()}`);
+        if (version !== state.filterRequestVersion || requestId !== state.resultRequestId || source !== filterSourceId()) return;
         state.page = output.page || 1;
         renderGroupedPayload(output);
+        rememberResultExport(source, "grouped", query, output);
       } catch (error) {
-        setBox("results-msg", `Tải kết quả nhóm thất bại: ${error.message}`, "error");
+        if (version === state.filterRequestVersion && requestId === state.resultRequestId) setBox("results-msg", `Tải kết quả nhóm thất bại: ${error.message}`, "error");
       }
     }
 
@@ -1914,20 +2146,32 @@
     }
 
     function syncDownloadState() {
-      document.getElementById("btn-download").disabled = !state.activeJobId || anyExportInFlight();
-      document.getElementById("btn-utility-lookup-download").disabled = !state.activeJobId || !state.utilityLookup.lastQuery || anyExportInFlight();
+      document.getElementById("btn-download").disabled = !getCurrentExportContext() || anyExportInFlight();
+      document.getElementById("btn-utility-lookup-download").disabled = !filterSourceId() || !state.utilityLookup.lastQuery || anyExportInFlight();
+    }
+
+    function rememberResultExport(source, mode, query, output) {
+      const payload = {
+        sheet: query.get("sheet"),
+        view_mode: mode,
+        filter_expr: query.get("filter_expr") || "",
+        search: query.get("search") || "",
+        search_field: query.get("search_field") || "",
+        group_enabled: query.get("group_enabled") === "true",
+        group_fields: query.getAll("group_fields"),
+        distinct_fields: query.getAll("distinct_fields"),
+        min_distinct: Number(query.get("min_distinct") || 2),
+      };
+      if (Array.isArray(output.pool_job_ids)) payload.pool_job_ids = [...output.pool_job_ids];
+      state.resultExportContext = { source, payload };
+      syncDownloadState();
     }
 
     function getCurrentExportContext() {
-      const sheet = currentSheetValue();
-      if (!sheet) return null;
-      const applied = state.grouping.applied;
-      return {
-        sheet,
-        filter_expr: state.filter.appliedExpression || "",
-        group_enabled: Boolean(applied),
-        ...buildGroupingPayload(applied)
-      };
+      const context = state.resultExportContext;
+      if (!context || context.source !== filterSourceId() || context.payload.sheet !== currentSheetValue()
+          || context.payload.view_mode !== state.resultsView) return null;
+      return context.payload;
     }
 
     function triggerDownload(url) {
@@ -1941,6 +2185,10 @@
 
     async function createAndDownloadExport(jobId, context, source = "results") {
       if (!jobId) return;
+      if (source === "results" && !context) {
+        setBox("results-msg", "Hãy nạp kết quả của sheet hiện tại trước khi xuất Excel.", "warn");
+        return;
+      }
       const isUtility = source === "utility";
       if (isUtility) state.exportState.utility = true;
       else state.exportState.results = true;
@@ -2011,8 +2259,10 @@
 
     async function loadHistory() {
       const table = document.getElementById("history-table");
+      const version = ++state.historyLoadVersion;
       try {
         const output = await api("/api/v1/history");
+        if (version !== state.historyLoadVersion) return;
         const columns = [
           ["env", "env"],
           ["office_code", "office_code"],
@@ -2027,25 +2277,92 @@
           ["created_at", "created_at"],
           ["finished_at", "finished_at"]
         ];
-        const items = (output.items || []).filter(item => Boolean(item.has_output));
+        const items = (output.items || []).filter(item => item.status === "succeeded");
         const head = `<thead><tr>${columns.map(([, label]) => `<th>${escapeHtml(label)}</th>`).join("")}<th>export</th><th>actions</th></tr></thead>`;
         const body = items.length
           ? items.map(item => {
               const jobId = String(item.job_id || "");
               const exportState = historyExportState(jobId);
               const cells = columns.map(([key]) => {
-                let value = item[key] ?? "";
+                let value = key === "office_code" ? customerFileLabel(item) : (item[key] ?? "");
                 if (["created_at", "finished_at"].includes(key)) value = formatVietnamDateTime(value);
                 return `<td>${escapeHtml(value)}</td>`;
               }).join("");
               const exportClass = exportState.status === "succeeded" ? "status-succeeded" : exportState.status === "failed" ? "status-failed" : exportState.status === "running" ? "status-running" : "";
               const exportText = exportState.status === "failed" ? `failed: ${exportState.error}` : exportState.status;
-              return `<tr>${cells}<td><span class="history-export-status ${exportClass}">${escapeHtml(exportText)}</span></td><td><button type="button" data-open-job="${escapeAttr(jobId)}">Mở</button> <button type="button" data-download-history="${escapeAttr(jobId)}" ${exportState.status === "running" ? "disabled" : ""}>Tải file</button></td></tr>`;
+              const deleting = state.historyDeleting.has(jobId);
+              const exporting = ["pending", "running"].includes(exportState.status);
+              return `<tr>${cells}<td><span class="history-export-status ${exportClass}">${escapeHtml(exportText)}</span></td><td><div class="batch-actions"><button type="button" data-open-job="${escapeAttr(jobId)}" data-target-tab="${item.has_output ? "results" : "progress"}" ${deleting ? "disabled" : ""}>${item.has_output ? "Mở" : "Xem log"}</button> <button type="button" data-download-history="${escapeAttr(jobId)}" ${deleting || exporting || !item.has_output ? "disabled" : ""}>Tải file</button> <button class="history-delete-button" type="button" data-delete-history="${escapeAttr(jobId)}" data-job-env="${escapeAttr(item.env || "")}" ${deleting || exporting ? "disabled" : ""}>${deleting ? "Đang xóa..." : "Xóa & dọn dữ liệu"}</button></div></td></tr>`;
             }).join("")
           : `<tr><td colspan="${columns.length + 2}">Không có job hoàn tất.</td></tr>`;
         table.innerHTML = `${head}<tbody>${body}</tbody>`;
       } catch (error) {
-        table.innerHTML = `<tbody><tr><td>${escapeHtml(`Không thể nạp lịch sử: ${error.message}`)}</td></tr></tbody>`;
+        if (version === state.historyLoadVersion) table.innerHTML = `<tbody><tr><td>${escapeHtml(`Không thể nạp lịch sử: ${error.message}`)}</td></tr></tbody>`;
+      }
+    }
+
+    function releaseDeletedJobUi(jobId, env) {
+      state.testCases.runs.delete(jobId);
+      try { sessionStorage.removeItem(testCaseRunKey(jobId)); } catch (_) {}
+      delete state.exportState.history[jobId];
+      ++state.batchMutationVersion;
+      state.batches = state.batches.filter(item => item.job_id !== jobId);
+      if (state.activeJobId === jobId) {
+        ++state.pollVersion;
+        clearTimeout(state.pollHandle);
+        state.pollHandle = null;
+        state.activeJobId = null;
+        state.activeJob = null;
+        state.logOffset = 0;
+        state.sheetItems = [];
+        try { localStorage.removeItem("toolreadjson.activeJobId"); } catch (_) {}
+        document.getElementById("active-job-id").textContent = "none";
+        setStatusPill("idle");
+        clearLogs();
+        document.getElementById("batch-detail-title").textContent = "Chưa mở batch";
+        document.getElementById("batch-detail-meta").textContent = "";
+        ["btn-batch-cancel", "btn-batch-retry", "btn-batch-results", "btn-log-download"].forEach(id => document.getElementById(id).disabled = true);
+        setBox("batch-detail-message", "Job đã được xóa.", "warn");
+        if (state.filterScope === "job") {
+          resetFilterScope();
+          renderSheetOptions();
+          resetFilterState();
+          resetResultCaches();
+          clearUtilityLookup();
+          setBox("results-msg", "Job đã được xóa.", "warn");
+        }
+        if (!testCaseSource().env) resetTestCaseSearch();
+      }
+      if (env && state.filterScope === env) {
+        // Discard old pool results immediately and reload without touching the batch poller.
+        changeFilterScope(env);
+      }
+      if (env && testCaseSource().env === env) {
+        state.testCases.typesKey = "";
+        clearTestCaseResult("Pool đã thay đổi do xóa một job.");
+        syncTestCaseSheets();
+      }
+    }
+
+    async function deleteHistoryJob(jobId, env, button) {
+      if (!jobId || state.historyDeleting.has(jobId)) return;
+      if (!window.confirm(`Xóa vĩnh viễn job ${jobId}, dữ liệu cache và log của job này?`)) return;
+      state.historyDeleting.add(jobId);
+      if (button) button.disabled = true;
+      const feedback = document.getElementById("history-feedback");
+      feedback.textContent = `Đang dọn dữ liệu job ${jobId}...`;
+      try {
+        const result = await api(`/api/v1/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" });
+        releaseDeletedJobUi(jobId, env);
+        const size = Number(result.released_bytes || 0) / 1024 / 1024;
+        feedback.textContent = result.cleanup_pending ? `Đã xóa job ${jobId}. File còn khóa sẽ được dọn lại sau.` : `Đã xóa job ${jobId}, giải phóng ${size.toFixed(2)} MB cache.`;
+        if (result.external_files_retained) feedback.textContent += ` Giữ ${result.external_files_retained} file nằm ngoài thư mục cache của job.`;
+        await Promise.allSettled([loadHistory(), loadBatches()]);
+      } catch (error) {
+        feedback.textContent = `Không thể xóa job: ${error.message}`;
+      } finally {
+        state.historyDeleting.delete(jobId);
+        if (button) button.disabled = false;
       }
     }
 
@@ -2057,6 +2374,7 @@
       try { localStorage.setItem("toolreadjson.activeJobId", jobId); } catch (_) {}
       state.logOffset = 0;
       state.sheetItems = [];
+      resetFilterScope();
       renderSheetOptions();
       resetTestCaseSearch();
       resetFilterState();
@@ -2120,9 +2438,9 @@
     }
 
     function syncUtilityLookupContext() {
-      const parts = state.activeJobId ? [`Job ${state.activeJobId}`, `Sheet ${currentSheetLabel()}`] : ["Chưa có job đang mở"];
-      if (state.filter.appliedExpression) parts.push(`Filter ${state.filter.appliedExpression}`);
-      if (state.grouping.applied) parts.push(`Group ${describeGroupingConfig(state.grouping.applied)}`);
+      const parts = filterSourceId() ? [state.filterScope === "job" ? `Job ${state.activeJobId}` : `Pool ${state.filterScope}`, `Sheet ${currentSheetLabel()}`] : ["Chưa có job đang mở"];
+      if (resultFilterExpression()) parts.push(`Filter ${resultFilterExpression()}`);
+      if (resultGrouping()) parts.push(`Group ${describeGroupingConfig(resultGrouping())}`);
       document.getElementById("utility-lookup-context").textContent = parts.join(" | ");
     }
 
@@ -2150,7 +2468,10 @@
     }
 
     async function runUtilityLookup() {
-      if (!state.activeJobId || !currentSheetValue()) {
+      const source = filterSourceId();
+      const version = state.filterRequestVersion;
+      const resultVersion = state.resultRequestId;
+      if (!source || !currentSheetValue()) {
         setBox("utility-lookup-feedback", "Hãy mở job và chọn sheet trước.", "error");
         return;
       }
@@ -2161,7 +2482,7 @@
         setBox("utility-lookup-feedback", !field ? "Hãy chọn field để tra." : "Hãy dán list value.", "error");
         return;
       }
-      const applied = state.grouping.applied;
+      const applied = resultGrouping();
       setBox("utility-lookup-feedback", "Đang tra dòng...", "warn");
       const tableWrap = document.getElementById("utility-lookup-table-wrap");
       tableWrap.setAttribute("aria-busy", "true");
@@ -2170,14 +2491,15 @@
           sheet: currentSheetValue(),
           field,
           values,
-          filter_expr: state.filter.appliedExpression || "",
+          filter_expr: resultFilterExpression(),
           group_enabled: Boolean(applied),
           ...buildGroupingPayload(applied)
         };
-        const output = await api(`/api/v1/jobs/${state.activeJobId}/utility/lookup-rows`, {
+        const output = await api(`/api/v1/jobs/${source}/utility/lookup-rows`, {
           method: "POST",
           body: JSON.stringify(payload)
         });
+        if (version !== state.filterRequestVersion || resultVersion !== state.resultRequestId || source !== filterSourceId()) return;
         state.utilityLookup.lastQuery = {
           sheet: payload.sheet,
           field,
@@ -2205,8 +2527,10 @@
         setBox("utility-lookup-feedback", output.matched_rows_total ? `Đã tìm thấy ${output.matched_rows_total} dòng.${groupNote}` : `Không tìm thấy dòng nào.${groupNote}`, output.matched_rows_total ? "ok" : "warn");
         syncDownloadState();
       } catch (error) {
-        resetUtilityLookupView(`Tra dòng thất bại: ${error.message}`);
-        setBox("utility-lookup-feedback", `Tra dòng thất bại: ${error.message}`, "error");
+        if (version === state.filterRequestVersion && resultVersion === state.resultRequestId) {
+          resetUtilityLookupView(`Tra dòng thất bại: ${error.message}`);
+          setBox("utility-lookup-feedback", `Tra dòng thất bại: ${error.message}`, "error");
+        }
       } finally {
         tableWrap.setAttribute("aria-busy", "false");
       }
@@ -2219,22 +2543,28 @@
         return;
       }
       const lookupExpression = `${query.field} IN (${query.values.map(formatBuilderLiteral).join(", ")})`;
-      const filterExpr = query.filterExpression
-        ? `(${query.filterExpression}) AND (${lookupExpression})`
-        : lookupExpression;
       const context = {
         sheet: query.sheet,
-        filter_expr: filterExpr,
+        filter_expr: query.filterExpression,
+        post_filter_expr: lookupExpression,
         group_enabled: Boolean(query.grouping),
         ...buildGroupingPayload(query.grouping)
       };
-      await createAndDownloadExport(state.activeJobId, context, "utility");
+      await createAndDownloadExport(filterSourceId(), context, "utility");
+    }
+
+    function testCaseSource() {
+      const scope = document.getElementById("test-case-scope").value;
+      if (scope === "TEST" || scope === "STG") {
+        return { key: `pool-${scope}`, path: "/api/v1/test-cases/pool", env: scope, label: `Tất cả office · ${scope}` };
+      }
+      return { key: state.activeJobId, path: `/api/v1/jobs/${state.activeJobId}/test-cases`, env: "", label: `Job ${state.activeJobId}` };
     }
 
     async function loadTestCaseTypes() {
-      const jobId = state.activeJobId;
+      const source = testCaseSource();
       const sheet = document.getElementById("test-case-sheet").value;
-      const key = jobId && sheet ? `${jobId}:${sheet}` : "";
+      const key = source.key && sheet ? `${source.key}:${sheet}` : "";
       if (key && key === state.testCases.typesKey && ["loading", "ready", "empty"].includes(state.testCases.typesStatus)) return;
       const requestId = ++state.testCases.typesRequestId;
       const previous = state.testCases.selectedTypes;
@@ -2244,19 +2574,26 @@
       const container = document.getElementById("test-case-types");
       container.setAttribute("aria-busy", String(Boolean(key)));
       container.innerHTML = `<span class="test-field-help">${key ? "Đang tải SUBPROCESS..." : "Mở job để chọn SUBPROCESS."}</span>`;
+      document.getElementById("test-case-pool-info").textContent = source.env ? "Đang kiểm tra các job đã hoàn tất..." : "Tìm từ dữ liệu cache của job đang mở.";
       document.getElementById("btn-test-case-retry-types").hidden = true;
       clearTestCaseResult();
       if (!key) return;
       try {
-        const options = await api(`/api/v1/jobs/${jobId}/test-cases/options?${new URLSearchParams({ sheet })}`);
+        const query = new URLSearchParams({ sheet });
+        if (source.env) query.set("env", source.env);
+        const options = await api(`${source.path}/options?${query}`);
         if (requestId !== state.testCases.typesRequestId) return;
         const types = options.types || [];
         const preferred = state.testCases.typesInitialized ? previous : ["FRT", "MRI", "DND"];
         state.testCases.selectedTypes = preferred.filter(type => types.includes(type));
         state.testCases.typesInitialized = true;
         state.testCases.typesStatus = types.length ? "ready" : "empty";
+        if (source.env) document.getElementById("test-case-pool-info").textContent = `${formatNumber(options.pool_jobs)} job có sheet này · ${(options.pool_offices || []).length} office · ưu tiên job mới nhất.`;
+        const emptyMessage = source.env && !options.pool_jobs ? "Chưa có job hoàn tất với sheet và môi trường này." : options.available ? "Sheet chưa có giá trị SUBPROCESS." : "Sheet này không có cột SUBPROCESS.";
         container.innerHTML = types.length ? types.map(type => `<label class="test-type-option"><input type="checkbox" value="${escapeAttr(type)}" ${state.testCases.selectedTypes.includes(type) ? "checked" : ""} /><span>${escapeHtml(type)}</span></label>`).join("")
-          : `<span class="test-field-help">${options.available ? "Sheet chưa có giá trị SUBPROCESS." : "Sheet này không có cột SUBPROCESS."}</span>`;
+          : `<span class="test-field-help">${emptyMessage}</span>`;
+        document.getElementById("btn-test-case-retry-types").hidden = !source.env;
+        document.getElementById("btn-test-case-retry-types").textContent = "Nạp lại danh sách loại";
         clearTestCaseResult("Chọn các SUBPROCESS cần có, rồi bấm nút tìm.");
       } catch (error) {
         if (requestId !== state.testCases.typesRequestId) return;
@@ -2280,9 +2617,10 @@
       document.getElementById("test-case-preview-estimate").textContent = validCount && types.length && types.length <= 20
         ? `${types.length} loại × ${count} bộ = tối đa ${types.length * count} dòng`
         : "Nhập 1–100 bộ và chọn từ 1 đến 20 loại dữ liệu.";
-      const hasJob = Boolean(state.activeJobId && document.getElementById("test-case-sheet").value);
+      const source = testCaseSource();
+      const hasJob = Boolean(source.key && document.getElementById("test-case-sheet").value);
       const context = document.getElementById("test-case-job-context");
-      context.textContent = hasJob ? `Job ${state.activeJobId}` : "Chưa mở job";
+      context.textContent = hasJob ? source.label : "Chưa mở job";
       context.parentElement.dataset.ready = String(hasJob);
     }
 
@@ -2315,7 +2653,8 @@
     function setTestCaseView(view, output = null) {
       const loading = view === "loading";
       const hasRows = Boolean(output?.rows?.length);
-      const hasJob = Boolean(state.activeJobId && document.getElementById("test-case-sheet").value);
+      const source = testCaseSource();
+      const hasJob = Boolean(source.key && document.getElementById("test-case-sheet").value);
       const results = document.getElementById("test-case-results");
       results.dataset.view = view;
       results.setAttribute("aria-busy", String(loading));
@@ -2333,7 +2672,7 @@
             : "Mở job đã hoàn tất, chọn loại dữ liệu và số bộ bạn cần. Các case phù hợp sẽ xuất hiện tại đây.";
       document.getElementById("btn-test-case-history").hidden = hasJob;
       const search = document.getElementById("btn-test-case-search");
-      const caseCount = hasJob ? getTestCaseRun(state.activeJobId).caseCount : 0;
+      const caseCount = hasJob ? getTestCaseRun(source.key).caseCount : 0;
       search.firstElementChild.textContent = loading ? "Đang tìm dữ liệu" : caseCount ? "Tìm thêm case" : "Tìm case test";
       search.lastElementChild.textContent = loading ? "…" : "→";
       document.getElementById("test-case-run").hidden = !caseCount;
@@ -2371,10 +2710,14 @@
     function syncTestCaseSheets() {
       const select = document.getElementById("test-case-sheet");
       const current = select.value;
-      select.innerHTML = state.sheetItems.length
-        ? state.sheetItems.map(item => `<option value="${escapeAttr(item.name)}">${escapeHtml(item.label || item.name)}</option>`).join("")
+      const pool = Boolean(testCaseSource().env);
+      const poolItems = testCaseSource().env === state.filterScope && state.poolSheetItems.length ? state.poolSheetItems : state.sheetItems;
+      const items = pool ? poolItems.filter(item => !item.is_virtual) : state.sheetItems;
+      if (pool && !items.some(item => item.name === ALL_CASES_SHEET)) items.unshift({ name: ALL_CASES_SHEET, label: ALL_CASES_SHEET });
+      select.innerHTML = items.length
+        ? items.map(item => `<option value="${escapeAttr(item.name)}">${escapeHtml(item.label || item.name)}</option>`).join("")
         : '<option value="">Mở job đã hoàn tất</option>';
-      select.value = state.sheetItems.some(item => item.name === current) ? current : defaultSheet();
+      select.value = items.some(item => item.name === current) ? current : pool ? ALL_CASES_SHEET : defaultSheet(items);
       syncTestCaseFields();
     }
 
@@ -2383,19 +2726,24 @@
       syncTestCaseRequestPreview();
       if (!state.testCases.result && document.getElementById("test-case-results").dataset.view === "initial") {
         setTestCaseView("initial");
-        if (state.activeJobId && document.getElementById("test-case-sheet").value) {
+        if (testCaseSource().key && document.getElementById("test-case-sheet").value) {
           setBox("test-case-feedback", "Đã mở dữ liệu job. Bấm nút tìm để chọn các bộ phù hợp.", "warn");
         }
       }
     }
 
     function copyTestCaseFilter() {
-      if (!state.activeJobId || !currentSheetValue()) {
+      const sheet = state.filter.appliedSheet || filterSheetValue();
+      if (!filterSourceId() || !sheet) {
         setBox("test-case-feedback", "Hãy mở job đã hoàn tất và áp điều kiện ở tab Lọc Case trước.", "error");
         setTestCaseView("error");
         return;
       }
-      document.getElementById("test-case-sheet").value = currentSheetValue();
+      if (state.filterScope !== "job") {
+        document.getElementById("test-case-scope").value = state.filterScope;
+        syncTestCaseSheets();
+      }
+      document.getElementById("test-case-sheet").value = testCaseSource().env && sheet === state.allSheetsName ? ALL_CASES_SHEET : sheet;
       syncTestCaseFields();
       document.getElementById("test-case-expression").value = state.filter.appliedExpression || "";
       state.testCases.grouping = state.grouping.applied ? structuredClone(state.grouping.applied) : null;
@@ -2406,12 +2754,13 @@
 
     async function searchTestCases() {
       clearTestCaseResult();
+      const source = testCaseSource();
       const sheet = document.getElementById("test-case-sheet").value;
       const countInput = document.getElementById("test-case-count");
       const count = Number(countInput.value);
       const required = [...state.testCases.selectedTypes];
       if (state.testCases.typesStatus !== "ready") return;
-      if (!state.activeJobId || !sheet) {
+      if (!source.key || !sheet) {
         setBox("test-case-feedback", "Hãy mở một job đã hoàn tất trước.", "error");
         setTestCaseView("error");
         return;
@@ -2426,10 +2775,9 @@
         document.getElementById(invalidTypes ? "test-case-types" : "test-case-count").focus();
         return;
       }
-      const jobId = state.activeJobId;
       const requestId = state.testCases.requestId;
       const grouping = state.testCases.grouping;
-      const run = getTestCaseRun(jobId);
+      const run = getTestCaseRun(source.key);
       const payload = {
         sheet, type_field: document.getElementById("test-case-type-field").value,
         required_types: required, case_count: count,
@@ -2441,8 +2789,9 @@
       setBox("test-case-feedback", "Đang tìm các bộ dữ liệu test...", "warn");
       setTestCaseView("loading");
       try {
-        const output = await api(`/api/v1/jobs/${jobId}/test-cases/search`, { method: "POST", body: JSON.stringify(payload) });
-        if (jobId !== state.activeJobId || requestId !== state.testCases.requestId) return;
+        const query = source.env ? `?${new URLSearchParams({ env: source.env })}` : "";
+        const output = await api(`${source.path}/search${query}`, { method: "POST", body: JSON.stringify(payload) });
+        if (source.key !== testCaseSource().key || requestId !== state.testCases.requestId) return;
         const previousCount = run.caseCount;
         for (const item of output.cases) {
           item.case_no += previousCount;
@@ -2452,7 +2801,7 @@
         if (output.found_cases) {
           run.caseCount += output.found_cases;
           try {
-            sessionStorage.setItem(testCaseRunKey(jobId), JSON.stringify({ caseCount: run.caseCount, usedBls: [...run.usedBls] }));
+            sessionStorage.setItem(testCaseRunKey(source.key), JSON.stringify({ caseCount: run.caseCount, usedBls: [...run.usedBls] }));
           } catch (_) {}
         }
         state.testCases.result = output;
@@ -2460,17 +2809,20 @@
         const summary = (output.cases || []).map(item => ({
           "Case": item.case_no, "Cách ghép": modes[item.match_mode] || item.match_mode,
           "INV_NO": item.invoice_numbers.join(", "), "BL_SRC_NO": item.bl_numbers.join(", "),
+          "Office": (item.source_offices || []).join(", "), "Job nguồn": (item.source_job_ids || []).join(", "),
           "Loại đã đủ": item.types.join(", "), "Số dòng": item.types.length
         }));
-        renderTable("test-case-summary", ["Case", "Cách ghép", "INV_NO", "BL_SRC_NO", "Loại đã đủ", "Số dòng"], summary);
+        renderTable("test-case-summary", ["Case", "Cách ghép", "INV_NO", "BL_SRC_NO", ...(source.env ? ["Office", "Job nguồn"] : []), "Loại đã đủ", "Số dòng"], summary);
         renderTable("test-case-rows", output.columns || [], output.rows || []);
         const missing = output.remaining_missing_types?.length ? ` Loại còn thiếu để tạo thêm bộ: ${output.remaining_missing_types.join(", ")}.` : "";
         const progress = previousCount ? ` Đã lấy ${formatNumber(run.caseCount)} bộ qua các lần tìm.` : "";
-        setBox("test-case-feedback", `Tìm được ${output.found_cases}/${output.requested_cases} bộ hoàn chỉnh, ${output.row_count} dòng.${progress}${output.shortfall ? ` Còn thiếu ${output.shortfall} bộ trong lần này.` : ""}${missing}`, output.shortfall ? "warn" : "ok");
+        const matched = ` Sau điều kiện: ${formatNumber(output.matched_row_count)} ${source.env ? "lượt dòng trong các job đã xét" : "dòng"}${output.matched_types?.length ? ` (${output.matched_types.join(", ")})` : ""}.`;
+        const poolInfo = source.env ? ` Đã tìm ${output.searched_jobs}/${output.pool_jobs} job.${output.skipped_jobs?.length ? ` Bỏ qua ${output.skipped_jobs.length} job không áp dụng được điều kiện.` : ""}` : "";
+        setBox("test-case-feedback", `Tìm được ${output.found_cases}/${output.requested_cases} bộ hoàn chỉnh, ${output.row_count} dòng.${matched}${poolInfo}${progress}${output.shortfall ? ` Còn thiếu ${output.shortfall} bộ trong lần này.` : ""}${missing}`, output.shortfall ? "warn" : "ok");
         document.getElementById("btn-test-case-download").disabled = !output.rows?.length;
         setTestCaseView("ready", output);
       } catch (error) {
-        if (jobId === state.activeJobId && requestId === state.testCases.requestId) {
+        if (source.key === testCaseSource().key && requestId === state.testCases.requestId) {
           setBox("test-case-feedback", `Tìm case thất bại: ${error.message}`, "error");
           setTestCaseView("error");
         }
@@ -2488,13 +2840,14 @@
         if (/^[=+@\-\t\r\n]/.test(text)) text = "'" + text;
         return '"' + text.replace(/"/g, '""') + '"';
       };
-      const lines = [result.columns.map(cell).join(","), ...result.rows.map(row => result.columns.map(column => cell(row[column])).join(","))];
+      const columns = result.columns.filter(column => !column.startsWith("CASE_"));
+      const lines = [columns.map(cell).join(","), ...result.rows.map(row => columns.map(column => cell(row[column])).join(","))];
       const url = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }));
       const link = document.createElement("a");
       link.href = url;
       const first = result.cases[0].case_no;
       const last = result.cases[result.cases.length - 1].case_no;
-      link.download = `test_cases_${state.activeJobId}_${first}-${last}.csv`;
+      link.download = `test_cases_${testCaseSource().key}_${first}-${last}.csv`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
@@ -2532,12 +2885,17 @@
       document.getElementById("btn-test-case-history").addEventListener("click", () => activateTab("history"));
       document.getElementById("btn-test-case-search").addEventListener("click", searchTestCases);
       document.getElementById("btn-test-case-reset-run").addEventListener("click", () => {
-        const jobId = state.activeJobId;
+        const jobId = testCaseSource().key;
         state.testCases.runs.delete(jobId);
         try { sessionStorage.removeItem(testCaseRunKey(jobId)); } catch (_) {}
         clearTestCaseResult("Đã bắt đầu lượt mới. Các BL từng dùng có thể được chọn lại.");
       });
       document.getElementById("btn-test-case-download").addEventListener("click", downloadTestCases);
+      document.getElementById("test-case-scope").addEventListener("change", () => {
+        document.getElementById("test-case-sheet").value = "";
+        state.testCases.typesKey = "";
+        syncTestCaseSheets();
+      });
       document.getElementById("btn-test-case-copy-filter").addEventListener("click", copyTestCaseFilter);
       document.getElementById("btn-test-case-clear-filter").addEventListener("click", () => {
         state.testCases.grouping = null;
@@ -2551,7 +2909,10 @@
         syncTestCaseFields();
         clearTestCaseResult();
       });
-      document.getElementById("btn-test-case-retry-types").addEventListener("click", loadTestCaseTypes);
+      document.getElementById("btn-test-case-retry-types").addEventListener("click", () => {
+        state.testCases.typesKey = "";
+        loadTestCaseTypes();
+      });
       document.getElementById("test-case-types").addEventListener("change", event => {
         if (!event.target.matches('input[type="checkbox"]')) return;
         state.testCases.selectedTypes = [...document.querySelectorAll('#test-case-types input:checked')].map(input => input.value);
@@ -2598,13 +2959,13 @@
       document.getElementById("group-enabled").addEventListener("change", () => {
         state.grouping.enabled = document.getElementById("group-enabled").checked;
         clearGroupingValidation();
-        syncGroupingControlsState(currentSheetColumns());
+        syncGroupingControlsState(filterSheetColumns());
       });
       document.getElementById("btn-group-field-add").addEventListener("click", addGroupFieldSelector);
       document.getElementById("group-fields-container").addEventListener("change", event => {
         if (!event.target.matches(".group-by-field")) return;
         state.grouping.groupFields = getDraftGroupFields();
-        syncGroupingControlsState(currentSheetColumns());
+        syncGroupingControlsState(filterSheetColumns());
         clearGroupingValidation();
       });
       document.getElementById("group-fields-container").addEventListener("click", event => {
@@ -2617,7 +2978,7 @@
       document.getElementById("group-distinct-fields-container").addEventListener("change", event => {
         if (!event.target.matches(".distinct-by-field")) return;
         state.grouping.distinctFields = getDraftDistinctFields();
-        syncGroupingControlsState(currentSheetColumns());
+        syncGroupingControlsState(filterSheetColumns());
         clearGroupingValidation();
       });
       document.getElementById("group-distinct-fields-container").addEventListener("click", event => {
@@ -2626,7 +2987,7 @@
         const fields = getDraftDistinctFields();
         if (fields.length <= 1) return;
         state.grouping.distinctFields = fields.filter((_, index) => index !== Number(button.dataset.distinctRemove));
-        syncGroupingControlsState(currentSheetColumns());
+        syncGroupingControlsState(filterSheetColumns());
         clearGroupingValidation();
       });
       document.getElementById("group-min-distinct").addEventListener("input", () => {
@@ -2638,11 +2999,21 @@
         resetResultCaches();
         state.page = 1;
         resetUtilityLookupView("Sheet đã đổi. Hãy tra dòng lại.");
-        await reconcileAppliedContextForCurrentSheet();
+        syncLookupFieldOptions(currentSheetColumns());
+        if (state.resultsView === "grouped" && !resultGrouping()) setResultsView("rows");
+        updateAppliedFilterUi();
         await reloadCurrentResultsView();
       });
-      document.getElementById("btn-refresh-sheets").addEventListener("click", loadSheets);
-      document.getElementById("btn-download").addEventListener("click", () => createAndDownloadExport(state.activeJobId, getCurrentExportContext(), "results"));
+      document.getElementById("filter-sheet").addEventListener("change", () => {
+        populateBuilderFields(filterSheetColumns());
+        syncGroupingControlsState(filterSheetColumns());
+        clearGroupingValidation();
+        updateFilterPoolInfo();
+        setBox("filter-feedback", `Đã chọn ${filterSheetLabel()}. Bấm Áp filter để xem kết quả.`, "warn");
+      });
+      document.getElementById("filter-scope").addEventListener("change", event => changeFilterScope(event.target.value));
+      document.getElementById("btn-refresh-sheets").addEventListener("click", () => state.filterScope === "job" ? loadSheets() : changeFilterScope(state.filterScope));
+      document.getElementById("btn-download").addEventListener("click", () => createAndDownloadExport(filterSourceId(), getCurrentExportContext(), "results"));
       document.getElementById("btn-search").addEventListener("click", async () => {
         state.page = 1;
         await loadResults();
@@ -2695,8 +3066,10 @@
       document.getElementById("history-table").addEventListener("click", event => {
         const openButton = event.target.closest("[data-open-job]");
         const downloadButton = event.target.closest("[data-download-history]");
-        if (openButton) openJob(openButton.dataset.openJob);
+        const deleteButton = event.target.closest("[data-delete-history]");
+        if (openButton) openJob(openButton.dataset.openJob, openButton.dataset.targetTab);
         if (downloadButton) downloadHistoryJob(downloadButton.dataset.downloadHistory);
+        if (deleteButton) deleteHistoryJob(deleteButton.dataset.deleteHistory, deleteButton.dataset.jobEnv, deleteButton);
       });
 
       document.getElementById("btn-utility-distinct-run").addEventListener("click", () => runUtilityDistinct());

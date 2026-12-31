@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+
 total_case_map = {}
 
 # Tên sheet tổng chứa toàn bộ dòng + các cột cờ CASE_* để kết hợp case tự do.
@@ -138,8 +139,6 @@ def _normalize_cols(df):
             out[c] = out[c].replace({'': None, 'nan': None, 'None': None})
     return out
 
-import pandas as pd
-total_case_map = {}
 
 def splitCaseData(data, ctx):
     # dùng split_keys đã tính

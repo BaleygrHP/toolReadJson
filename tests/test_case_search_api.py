@@ -114,6 +114,229 @@ class TestCaseSearchAPI(unittest.TestCase):
         self.assertTrue(result["valid"])
         self.assertEqual(result["sheet"], "single_case")
 
+    def test_pool_across_offices_keeps_source_conditions_and_does_not_mix_environments(self):
+        expression = "CASE_GROUP = 'Y' AND CASE_SPLIT_MANUAL = 'Y'"
+        columns = ["INV_NO", "BL_SRC_NO", "SUBPROCESS", "CASE_GROUP", "CASE_SPLIT_MANUAL"]
+        fixtures = [
+            ("pool_old", "TEST", "AAA", [("I1", "B1", "MRI", "Y", "Y"), ("BAD", "B0", "MRI", "Y", "N")]),
+            ("pool_new", "TEST", "BBB", [("I1", "B1", "FRT", "Y", "Y")]),
+            ("pool_stg", "STG", "CCC", [("I2", "B2", "MRI", "Y", "Y")]),
+        ]
+        for job_id, env, office, records in fixtures:
+            self.make_job(job_id, pd.DataFrame(records, columns=columns))
+            self.manager._jobs[job_id].payload = {"env": env, "office_code": office}
+        try:
+            options = self.client.get("/api/v1/test-cases/pool/options", params={"env": "TEST"}).json()
+            self.assertEqual(options["pool_jobs"], 2)
+            self.assertEqual(options["pool_offices"], ["AAA", "BBB"])
+            self.assertEqual(options["types"], ["FRT", "MRI"])
+            payload = {"required_types": ["FRT", "MRI"], "case_count": 1, "filter_expr": expression}
+            endpoint = "/api/v1/test-cases/pool/search?env=TEST"
+            response = self.client.post(endpoint, json=payload)
+            self.assertEqual(response.status_code, 200, response.text)
+            empty = response.json()
+            self.assertEqual(empty["matched_row_count"], 2)
+            self.assertEqual(empty["found_cases"], 0)  # Same BL in two snapshots cannot form a fake pair.
+
+            job_id = "pool_additional"
+            self.make_job(job_id, pd.DataFrame([("I3", "B3", "MRI", "Y", "Y")], columns=columns))
+            self.manager._jobs[job_id].payload = {"env": "TEST", "office_code": "DDD"}
+            result = self.client.post(endpoint, json=payload).json()
+            self.assertEqual(result["found_cases"], 1, result)
+            self.assertEqual(result["cases"][0]["match_mode"], "multiple_bls")
+            self.assertEqual(set(result["cases"][0]["source_offices"]), {"BBB", "DDD"})
+            self.assertEqual({row["BL_SRC_NO"] for row in result["rows"]}, {"B1", "B3"})
+            self.assertTrue(all(row["CASE_GROUP"] == row["CASE_SPLIT_MANUAL"] == "Y" for row in result["rows"]))
+            self.assertTrue(all(row["TEST_SOURCE_ENV"] == "TEST" for row in result["rows"]))
+            exhausted = self.client.post(endpoint, json={**payload, "excluded_bl_numbers": result["cases"][0]["bl_numbers"]}).json()
+            self.assertEqual(exhausted["found_cases"], 0)
+        finally:
+            for job_id in [fixture[0] for fixture in fixtures] + ["pool_additional"]:
+                self.manager._jobs.pop(job_id, None)
+
+    def test_pool_stops_at_first_matching_job_and_reports_actual_filter_types(self):
+        columns = ["INV_NO", "BL_SRC_NO", "SUBPROCESS", "CASE_GROUP", "CASE_SPLIT_MANUAL"]
+        for job_id, bl in [("pool_earlier", "B1"), ("pool_latest", "B2")]:
+            self.make_job(job_id, pd.DataFrame([("I1", bl, "FRT", "Y", "Y")], columns=columns))
+            self.manager._jobs[job_id].payload = {"env": "TEST", "office_code": job_id}
+        try:
+            payload = {"required_types": ["FRT"], "case_count": 1, "filter_expr": "CASE_GROUP = 'Y' AND CASE_SPLIT_MANUAL = 'Y'"}
+            result = self.client.post("/api/v1/test-cases/pool/search?env=TEST", json=payload).json()
+            self.assertEqual(result["found_cases"], 1, result)
+            self.assertEqual(result["pool_jobs"], 2)
+            self.assertEqual(result["searched_jobs"], 1)
+            self.assertEqual(result["rows"][0]["TEST_SOURCE_JOB_ID"], "pool_latest")
+            self.assertEqual(result["matched_types"], ["FRT"])
+            local = self.client.post("/api/v1/jobs/pool_latest/test-cases/search", json={**payload, "required_types": ["FRT", "MRI"]}).json()
+            self.assertEqual(local["found_cases"], 0)
+            self.assertEqual(local["matched_types"], ["FRT"])
+            self.assertEqual(local["matched_row_count"], 1)
+        finally:
+            for job_id in ["pool_earlier", "pool_latest"]:
+                self.manager._jobs.pop(job_id, None)
+
+    def test_pool_prefers_complete_invoice_over_newer_mixed_bl_case(self):
+        columns = ["INV_NO", "BL_SRC_NO", "SUBPROCESS"]
+        for job_id, records in [("pool_strict", [("I1", "B1", "FRT"), ("I1", "B1", "MRI")]),
+                                ("pool_mixed", [("I2", "B2", "FRT"), ("I3", "B3", "MRI")])]:
+            self.make_job(job_id, pd.DataFrame(records, columns=columns))
+            self.manager._jobs[job_id].payload = {"env": "TEST", "office_code": job_id}
+        try:
+            result = self.client.post("/api/v1/test-cases/pool/search?env=TEST", json={"required_types": ["FRT", "MRI"], "case_count": 1}).json()
+            self.assertEqual(result["found_cases"], 1, result)
+            self.assertEqual(result["searched_jobs"], 2)
+            self.assertEqual(result["cases"][0]["match_mode"], "same_invoice_bl")
+            self.assertEqual(result["cases"][0]["source_job_ids"], ["pool_strict"])
+        finally:
+            for job_id in ["pool_strict", "pool_mixed"]:
+                self.manager._jobs.pop(job_id, None)
+
+    def test_filter_pool_rows_groups_lookup_and_excel_across_offices(self):
+        columns = ["INV_NO", "BL_SRC_NO", "SUBPROCESS", "CASE_GROUP", "CASE_SPLIT_MANUAL", "CASE_TAGS"]
+        fixtures = [
+            ("filter_a", "TEST", "A", [("I", "B1", "FRT", "Y", "Y", "group"), ("I", "B2", "MRI", "Y", "Y", "group")]),
+            ("filter_b", "TEST", "B", [("J", "B3", "FRT", "Y", "Y", "group"), ("I", "B4", "DND", "Y", "N", "group")]),
+            ("filter_stg", "STG", "C", [("K", "B5", "FRT", "Y", "Y", "group")]),
+        ]
+        for job_id, env, office, records in fixtures:
+            self.make_job(job_id, pd.DataFrame(records, columns=columns))
+            self.manager._jobs[job_id].payload = {"env": env, "office_code": office}
+        base = "/api/v1/jobs/pool-TEST"
+        expression = "CASE_GROUP = 'Y' AND CASE_SPLIT_MANUAL = 'Y'"
+        params = {"sheet": "all_cases", "filter_expr": expression, "page_size": 2}
+        try:
+            category_path = self.base / "artifacts" / "filter_a" / "cases" / "group_case.parquet"
+            pd.DataFrame([{"INV_NO": "I", "BL_SRC_NO": "B1", "SUBPROCESS": "FRT"}]).to_parquet(category_path, index=False)
+            self.manager._jobs["filter_a"].case_files["group_case"] = str(category_path)
+            pool_sheets = self.client.get(base + "/sheets").json()["items"]
+            self.assertEqual([item["name"] for item in pool_sheets], ["all_cases", "group_case"])
+            self.assertEqual(pool_sheets[1]["pool_jobs"], 1)
+            category = self.client.get(base + "/results", params={"sheet": "group_case", "filter_expr": "INV_NO = 'I'"}).json()
+            self.assertEqual(category["filtered_total"], 1)
+            self.assertEqual(category["rows"][0]["BL_SRC_NO"], "B1")
+            category_export = self.manager._build_export_file("pool-TEST", "category_export", context={"sheet": "group_case", "filter_expr": "INV_NO = 'I'"})
+            category_data = pd.concat(pd.read_excel(category_export, sheet_name=None).values(), ignore_index=True)
+            self.assertEqual(category_data.BL_SRC_NO.tolist(), ["B1"])
+            sheet = self.client.get(base + "/sheets").json()["items"][0]
+            self.assertEqual(sheet["total_rows"], 4)
+            self.assertEqual(sheet["pool_offices"], ["A", "B"])
+            self.assertTrue(self.client.post(base + "/filter/validate", json={"expression": expression}).json()["valid"])
+            response = self.client.get(base + "/results", params=params)
+            self.assertEqual(response.status_code, 200, response.text)
+            page1 = response.json()
+            page2 = self.client.get(base + "/results", params={**params, "page": 2}).json()
+            self.assertEqual(page1["filtered_total"], 3)
+            self.assertEqual([row["BL_SRC_NO"] for row in page1["rows"] + page2["rows"]], ["B3", "B1", "B2"])
+            self.assertEqual({row["POOL_SOURCE_OFFICE"] for row in page1["rows"] + page2["rows"]}, {"A", "B"})
+            clamped = self.client.get(base + "/results", params={**params, "page": 99}).json()
+            self.assertEqual(clamped["rows"], page2["rows"])
+            searched = self.client.get(base + "/results", params={**params, "search": "B", "search_field": "POOL_SOURCE_OFFICE"}).json()
+            self.assertEqual([row["BL_SRC_NO"] for row in searched["rows"]], ["B3"])
+            grouping = {"sheet": "all_cases", "group_fields": ["INV_NO"], "distinct_fields": ["SUBPROCESS"], "min_distinct": 2}
+            grouped = self.client.get(base + "/grouped-results", params=grouping).json()
+            self.assertEqual([(row["POOL_SOURCE_OFFICE"], row["INV_NO"], row["GROUP_DISTINCT_COUNT"]) for row in grouped["rows"]], [("A", "I", 2)])
+            lookup = self.client.post(base + "/utility/lookup-rows", json={"sheet": "all_cases", "filter_expr": expression, "field": "BL_SRC_NO", "values": ["B1", "B3", "B4"]}).json()
+            self.assertEqual(lookup["matched_values"], ["B1", "B3"])
+            self.assertEqual(lookup["missing_values"], ["B4"])
+            exported = self.client.post(base + "/exports", json={"sheet": "all_cases", "filter_expr": expression})
+            self.assertEqual(exported.status_code, 200, exported.text)
+            queued = self.manager._export_queue.get_nowait()
+            self.manager._execute_export(queued["job_id"], queued["export_id"], queued["context"])
+            result = self.manager.get_export("pool-TEST", queued["export_id"])
+            self.assertEqual(result["status"], "succeeded", result.get("error"))
+            workbook = pd.read_excel(result["file_path"], sheet_name=None)
+            self.assertEqual(list(workbook), ["all_cases"])
+            full = pd.concat(workbook.values(), ignore_index=True)
+            self.assertEqual(set(full.BL_SRC_NO), {"B1", "B2", "B3"})
+            self.assertEqual(set(full.POOL_SOURCE_OFFICE), {"A", "B"})
+            self.assertFalse(any(col.startswith("CASE_") for col in full.columns))
+            scope = {"sheet": "all_cases", "filter_expr": expression, "search": "A", "search_field": "POOL_SOURCE_OFFICE"}
+            visible = self.client.get(base + "/results", params={**scope, "page_size": 1}).json()
+            self.assertEqual(visible["filtered_total"], 2)
+            # A newly completed batch must not appear in the export of an older visible query.
+            self.make_job("filter_new_after_view", pd.DataFrame([("N", "NEW", "FRT", "Y", "Y", "group")], columns=columns))
+            self.manager._jobs["filter_new_after_view"].payload = {"env": "TEST", "office_code": "A"}
+            try:
+                exported_view = self.client.post(base + "/exports", json={**scope, "view_mode": "rows", "pool_job_ids": visible["pool_job_ids"]})
+                self.assertEqual(exported_view.status_code, 200, exported_view.text)
+                queued = self.manager._export_queue.get_nowait()
+                self.manager._execute_export(queued["job_id"], queued["export_id"], queued["context"])
+                result = self.manager.get_export("pool-TEST", queued["export_id"])
+                self.assertEqual(result["status"], "succeeded", result.get("error"))
+                workbook = pd.read_excel(result["file_path"], sheet_name=None)
+                self.assertEqual(list(workbook), ["all_cases"])
+                self.assertEqual(workbook["all_cases"].BL_SRC_NO.tolist(), ["B1", "B2"])
+                exported_grouped = self.client.post(base + "/exports", json={**grouping, "group_enabled": True, "view_mode": "grouped", "search": "MRI", "pool_job_ids": visible["pool_job_ids"]})
+                self.assertEqual(exported_grouped.status_code, 200, exported_grouped.text)
+                queued = self.manager._export_queue.get_nowait()
+                self.manager._execute_export(queued["job_id"], queued["export_id"], queued["context"])
+                result = self.manager.get_export("pool-TEST", queued["export_id"])
+                self.assertEqual(result["status"], "succeeded", result.get("error"))
+                summary = pd.read_excel(result["file_path"], sheet_name="all_cases")
+                self.assertEqual(summary.POOL_SOURCE_OFFICE.tolist(), ["A"])
+                self.assertEqual(summary.GROUP_DISTINCT_COUNT.tolist(), [2])
+            finally:
+                self.manager._jobs.pop("filter_new_after_view", None)
+            # Lookup must narrow the result after the group qualifies, including in Excel.
+            exported_lookup = self.client.post(base + "/exports", json={**grouping, "group_enabled": True, "post_filter_expr": "BL_SRC_NO = 'B1'"})
+            self.assertEqual(exported_lookup.status_code, 200, exported_lookup.text)
+            queued = self.manager._export_queue.get_nowait()
+            self.manager._execute_export(queued["job_id"], queued["export_id"], queued["context"])
+            result = self.manager.get_export("pool-TEST", queued["export_id"])
+            self.assertEqual(result["status"], "succeeded", result.get("error"))
+            lookup_frame = pd.concat(pd.read_excel(result["file_path"], sheet_name=None).values(), ignore_index=True)
+            self.assertEqual(lookup_frame.BL_SRC_NO.tolist(), ["B1"])
+        finally:
+            for job_id, *_ in fixtures:
+                self.manager._jobs.pop(job_id, None)
+
+    def test_excel_export_removes_case_flags_after_filtering_and_on_full_export(self):
+        flags = ["CASE_SPLIT", "CASE_SPLIT_MANUAL", "CASE_GROUP", "CASE_SUPPLEMENT", "CASE_SINGLE", "CASE_MERGE", "CASE_TAGS"]
+        frame = pd.DataFrame([{ "INV_NO": "I1", "BL_SRC_NO": "B1", **dict.fromkeys(flags, "Y") },
+                              { "INV_NO": "I2", "BL_SRC_NO": "B2", **dict.fromkeys(flags, "N") }])
+        self.make_job("export_clean", frame)
+        for export_id, context, expected in [("filtered", {"sheet": "all_cases", "filter_expr": "CASE_GROUP = 'Y' AND CASE_SPLIT_MANUAL = 'Y'"}, ["I1"]), ("full", {}, ["I1", "I2"])]:
+            path = self.manager._build_export_file("export_clean", export_id, context=context)
+            result = pd.read_excel(path, sheet_name="all_cases")
+            self.assertEqual(result.columns.tolist(), ["INV_NO", "BL_SRC_NO"])
+            self.assertEqual(result.INV_NO.tolist(), expected)
+
+    def test_results_excel_exports_all_searched_rows_and_grouped_results_in_selected_sheet(self):
+        records = [(inv, f"B-{inv}", kind, "Y") for inv in ["TARGET1", "TARGET2", "OTHER"] for kind in ["FRT", "MRI"]]
+        base = self.make_job("result_export", pd.DataFrame(records, columns=["INV_NO", "BL_SRC_NO", "SUBPROCESS", "CASE_GROUP"]))
+        path = self.base / "artifacts" / "result_export" / "cases" / "single_case.parquet"
+        pd.DataFrame({"INV_NO": ["EXTRA"]}).to_parquet(path, index=False)
+        self.manager._jobs["result_export"].case_files["single_case"] = str(path)
+
+        def export(payload):
+            response = self.client.post(base + "/exports", json=payload)
+            self.assertEqual(response.status_code, 200, response.text)
+            queued = self.manager._export_queue.get_nowait()
+            self.manager._execute_export(queued["job_id"], queued["export_id"], queued["context"])
+            result = self.manager.get_export(queued["job_id"], queued["export_id"])
+            self.assertEqual(result["status"], "succeeded", result.get("error"))
+            workbook = pd.read_excel(result["file_path"], sheet_name=None)
+            self.assertEqual(list(workbook), ["all_cases"])
+            return workbook["all_cases"]
+
+        context = {"sheet": "all_cases", "filter_expr": "CASE_GROUP = 'Y'", "search": "TARGET", "search_field": "INV_NO"}
+        rows_page = self.client.get(base + "/results", params={**context, "page_size": 1}).json()
+        self.assertEqual(rows_page["filtered_total"], 4)
+        self.assertEqual(len(rows_page["rows"]), 1)
+        rows = export({**context, "view_mode": "rows"})
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(set(rows.INV_NO), {"TARGET1", "TARGET2"})
+        self.assertNotIn("CASE_GROUP", rows.columns)
+
+        grouping = {"group_fields": ["INV_NO"], "distinct_fields": ["SUBPROCESS"], "min_distinct": 2}
+        grouped_page = self.client.get(base + "/grouped-results", params={**context, **grouping, "page_size": 1}).json()
+        self.assertEqual(grouped_page["filtered_total"], 2)
+        self.assertEqual(len(grouped_page["rows"]), 1)
+        grouped = export({**context, **grouping, "group_enabled": True, "view_mode": "grouped"})
+        self.assertEqual(grouped.columns.tolist(), ["INV_NO", "GROUP_ROW_COUNT", "GROUP_DISTINCT_COUNT", "GROUP_DISTINCT_VALUES"])
+        self.assertEqual(grouped.INV_NO.tolist(), [row["INV_NO"] for row in self.client.get(base + "/grouped-results", params={**context, **grouping}).json()["rows"]])
+        self.assertEqual(grouped.GROUP_DISTINCT_COUNT.tolist(), [2, 2])
+
     def test_batches_exclude_every_bl_from_previous_cases(self):
         rows = [
             (f"INV{i}", f"BL{i}", kind)

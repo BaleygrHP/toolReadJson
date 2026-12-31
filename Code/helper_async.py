@@ -1,49 +1,10 @@
 import asyncio
-import json
 import time
-from datetime import datetime, timedelta
 
 import httpx
 
-from util import update_message_status_box
-
-
-def _p(s, fmt="%Y%m%d"):
-    return datetime.strptime(s, fmt)
-
-
-def _f(d, fmt="%Y%m%d"):
-    return d.strftime(fmt)
-
-
-def split_interval_str(fm, to):
-    a, b = _p(fm), _p(to)
-    mid = a + (b - a) / 2
-    left = (_f(a), _f(mid))
-    right = (_f(mid + timedelta(days=1)), _f(b))
-    return left, right
-
-
-def split_to_days(fm, to):
-    a, b = _p(fm), _p(to)
-    out = []
-    cur = a
-    while cur <= b:
-        out.append(_f(cur))
-        cur += timedelta(days=1)
-    return out
-
-
-def extract_records(payload):
-    if isinstance(payload, list):
-        return payload
-    if isinstance(payload, dict):
-        for k in ["data", "items", "results", "rows", "content", "list", "records"]:
-            v = payload.get(k)
-            if isinstance(v, list):
-                return v
-        return [payload]
-    return []
+from getNewToken import BatchAuth
+from helper import handle_response, window_body
 
 
 def build_async_client(connect_timeout=10.0, read_timeout=120.0):
@@ -52,31 +13,27 @@ def build_async_client(connect_timeout=10.0, read_timeout=120.0):
     return httpx.AsyncClient(timeout=timeout, limits=limits)
 
 
-_TOKEN_LOCK = asyncio.Lock()
+class AsyncBatchAuth(BatchAuth):
+    def __init__(self, ui, headers):
+        super().__init__(ui, headers)
+        self._retry_lock = asyncio.Lock()
 
+    async def ready_headers(self):
+        # A late worker must also wait for the first retry to finish.
+        async with self._retry_lock:
+            return self.snapshot()
 
-async def _refresh_headers_after_token_update(self, headers):
-    from getNewToken import updateConfigToken
-
-    async with _TOKEN_LOCK:
-        await asyncio.to_thread(updateConfigToken, self)
-        try:
-            def _read_cfg():
-                with open("config.json", "r", encoding="utf-8") as f:
-                    return json.load(f)
-
-            cfg = await asyncio.to_thread(_read_cfg)
-            merged = dict(cfg.get("headers", {}) or {})
-            try:
-                from secret_provider import apply_secrets_to_headers
-
-                env = (self.envCombobox.currentText() if hasattr(self, "envCombobox") else "TEST").strip().upper()
-                merged = apply_secrets_to_headers(cfg, env, merged)
-            except Exception:
-                pass
-            headers.update(merged)
-        except Exception:
-            pass
+    async def retry(self, sent, post, body):
+        # One worker tests the new token before other failed requests retry.
+        async with self._retry_lock:
+            current = self.snapshot()
+            if current is sent:
+                current = await asyncio.to_thread(self.refresh, sent)
+                response = await post(body, current)
+                if response is not None and response.status_code == 401:
+                    self.rejected(response)
+                return current, response
+        return current, await post(body, current)
 
 
 async def fetch_window_adaptive_async(
@@ -91,162 +48,40 @@ async def fetch_window_adaptive_async(
     to,
     source_codes,
     throttle=None,
+    *,
+    auth=None,
 ):
+    auth = auth or AsyncBatchAuth(self, headers)
     all_rows = []
 
-    async def _call_once(body):
-        await asyncio.sleep(0.02)
+    async def post(body, sent):
         started = time.perf_counter()
         try:
-            resp = await client.post(base_url, headers=headers, json=body)
-            latency_ms = (time.perf_counter() - started) * 1000.0
-            if throttle is not None:
-                throttle.record(latency_ms, status_code=resp.status_code, is_error=False)
-            return resp, None
-        except httpx.RequestError as e:
-            latency_ms = (time.perf_counter() - started) * 1000.0
-            if throttle is not None:
-                throttle.record(latency_ms, status_code=None, is_error=True)
-            return None, f"net:{e}"
+            resp = await client.post(base_url, headers=sent, json=body)
+        except httpx.RequestError:
+            resp = None
+        if throttle is not None:
+            status = resp.status_code if resp is not None else None
+            throttle.record((time.perf_counter() - started) * 1000, status_code=status,
+                            is_error=status is None or status in (401, 403))
+        return resp
 
-    async def _range_call_for_sources(fm_s, to_s):
-        got_any = False
-        for src in source_codes:
-            body = dict(base_body)
-            body.update(
-                {
-                    "ofc_cd": office,
-                    "fm_inv_issue_date": fm_s,
-                    "to_inv_issue_date": to_s,
-                    "cust_cd": [{"cust_cd": c} for c in customers],
-                    "source_code": [{"source_code": src}],
-                    "fields": ["ZZ_IF_ID", "INV_NO", "INV_CUST_CD", "BL_SRC_NO", "INV_ISS_CURR_CD"],
-                }
-            )
-            resp, err = await _call_once(body)
-            if err:
-                continue
-            if resp.status_code == 200:
-                try:
-                    rows = extract_records(resp.json())
-                    all_rows.extend(rows)
-                    got_any = True
-                    continue
-                except ValueError:
-                    pass
-        return got_any
+    async def fetch(body, depth=0):
+        await asyncio.sleep(0.02)
+        sent = await auth.ready_headers()
+        resp = await post(body, sent)
+        if resp is not None and resp.status_code == 401:
+            sent, resp = await auth.retry(sent, post, body)
+            if resp is not None and resp.status_code == 401:
+                auth.rejected(resp)
+        if resp is not None and resp.status_code in (200, 204):
+            auth.accepted(sent)
 
-    async def _split_customers_and_call(fm_s, to_s):
-        if len(customers) <= 1:
-            return False
+        parts = handle_response(resp, body, all_rows)
+        if parts and resp is not None and resp.status_code not in (502, 504):
+            await asyncio.sleep(min(8, 0.5 * (2 ** depth)) + 0.2)
+        for part in parts:
+            await fetch(part, depth + 1)
 
-        mid = len(customers) // 2
-        chunks = [customers[:mid], customers[mid:]]
-        got_any = False
-
-        for chunk in chunks:
-            body = dict(base_body)
-            body.update(
-                {
-                    "ofc_cd": office,
-                    "fm_inv_issue_date": fm_s,
-                    "to_inv_issue_date": to_s,
-                    "cust_cd": [{"cust_cd": c} for c in chunk],
-                    "source_code": [{"source_code": s} for s in source_codes],
-                    "fields": ["ZZ_IF_ID", "INV_NO", "INV_CUST_CD", "BL_SRC_NO", "INV_ISS_CURR_CD"],
-                }
-            )
-            resp, err = await _call_once(body)
-            if err:
-                continue
-
-            if resp.status_code == 200:
-                try:
-                    rows = extract_records(resp.json())
-                    all_rows.extend(rows)
-                    got_any = True
-                    continue
-                except ValueError:
-                    for d in split_to_days(fm_s, to_s):
-                        await _range_call_for_sources(d, d)
-                continue
-
-            txt_preview = (getattr(resp, "text", "") or "")[:160]
-            if resp.status_code in (502, 504) or "TooBigBody" in txt_preview or "Body buffer overflow" in txt_preview:
-                for d in split_to_days(fm_s, to_s):
-                    await _range_call_for_sources(d, d)
-                continue
-
-            if 500 <= resp.status_code < 600:
-                await asyncio.sleep(0.6)
-                for d in split_to_days(fm_s, to_s):
-                    await _range_call_for_sources(d, d)
-        return got_any
-
-    async def _do_range(fm_s, to_s, depth=0):
-        body_try = dict(base_body)
-        body_try.update(
-            {
-                "ofc_cd": office,
-                "fm_inv_issue_date": fm_s,
-                "to_inv_issue_date": to_s,
-                "cust_cd": [{"cust_cd": c} for c in customers],
-                "source_code": [{"source_code": s} for s in source_codes],
-                "fields": ["ZZ_IF_ID", "INV_NO", "INV_CUST_CD", "BL_SRC_NO", "INV_ISS_CURR_CD"],
-            }
-        )
-        resp, err = await _call_once(body_try)
-
-        if err:
-            if fm_s == to_s:
-                return
-            left, right = split_interval_str(fm_s, to_s)
-            await _do_range(*left, depth + 1)
-            await _do_range(*right, depth + 1)
-            return
-
-        txt_preview = (getattr(resp, "text", "") or "")[:160]
-        if resp.status_code == 200:
-            try:
-                rows = extract_records(resp.json())
-                all_rows.extend(rows)
-                return
-            except ValueError:
-                pass
-
-        if resp.status_code == 401 and depth < 2:
-            await _refresh_headers_after_token_update(self, headers)
-            await _do_range(fm_s, to_s, depth + 1)
-            return
-
-        if resp.status_code == 204:
-            return
-
-        if resp.status_code in (502, 504) or "TooBigBody" in txt_preview or "Body buffer overflow" in txt_preview:
-            if _p(to_s) > _p(fm_s):
-                left, right = split_interval_str(fm_s, to_s)
-                await _do_range(*left, depth + 1)
-                await _do_range(*right, depth + 1)
-                return
-            got = await _range_call_for_sources(fm_s, to_s)
-            if got:
-                return
-            await _split_customers_and_call(fm_s, to_s)
-            return
-
-        if 500 <= resp.status_code < 600:
-            await asyncio.sleep(min(8.0, 0.5 * (2 ** depth)) + 0.2)
-            if _p(to_s) > _p(fm_s):
-                left, right = split_interval_str(fm_s, to_s)
-                await _do_range(*left, depth + 1)
-                await _do_range(*right, depth + 1)
-            else:
-                got = await _range_call_for_sources(fm_s, to_s)
-                if not got:
-                    await _split_customers_and_call(fm_s, to_s)
-            return
-
-        update_message_status_box(self, f"Unhandled {resp.status_code} {fm_s}->{to_s}: {txt_preview}")
-
-    await _do_range(fm, to, depth=0)
+    await fetch(window_body(base_body, office, customers, fm, to, source_codes))
     return all_rows

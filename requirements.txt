@@ -1,0 +1,17 @@
+# Web and API clients
+fastapi
+pydantic
+uvicorn
+httpx
+requests
+keyring
+
+# Data processing and Excel
+numpy
+pandas
+openpyxl
+xlsxwriter
+python-dateutil
+polars
+pyarrow
+duckdb

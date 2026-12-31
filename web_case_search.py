@@ -10,6 +10,7 @@ from web_filter import NULLISH_TEXT_VALUES
 def select_test_cases(
     frame: pd.DataFrame, type_field: str, required_types: List[str], case_count: int,
     excluded_bl_numbers: Sequence[str] = (),
+    *, same_invoice_only: bool = False,
 ) -> Dict[str, Any]:
     required = list(dict.fromkeys(str(value).strip().upper() for value in required_types if str(value).strip()))
     if not required or len(required) > 20:
@@ -81,7 +82,7 @@ def select_test_cases(
                 break
 
     # Next prefer one BL, even when several invoices supply its requested types.
-    if len(cases) < case_count:
+    if not same_invoice_only and len(cases) < case_count:
         for bl in by_bl:
             if bl in unused and wanted <= coverage[bl]:
                 add_case(pick_from_bl(bl, wanted), [bl])
@@ -90,7 +91,7 @@ def select_test_cases(
 
     # Finally assemble missing types from further BLs. Greedy coverage is stable
     # in input order; this is representative sampling, not an optimal set solver.
-    while len(cases) < case_count:
+    while not same_invoice_only and len(cases) < case_count:
         available = set().union(*(coverage[bl] for bl in by_bl if bl in unused))
         if not wanted <= available:
             break

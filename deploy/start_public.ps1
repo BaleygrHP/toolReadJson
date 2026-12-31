@@ -1,6 +1,8 @@
 param(
     [switch]$Restart,
-    [string]$NginxRoot = "C:\Users\hung.pn\Downloads\nginx-1.29.4\nginx-1.29.4"
+    [string]$NginxRoot = $(if ($env:NGINX_HOME) { $env:NGINX_HOME } else {
+        Join-Path $HOME "Downloads\nginx-1.29.4\nginx-1.29.4"
+    })
 )
 
 $ErrorActionPreference = "Stop"

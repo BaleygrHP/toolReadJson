@@ -1359,6 +1359,8 @@ tbody tr:nth-child(even) {
 .test-workspace .test-search-button:active:not(:disabled) { transform: translateY(0) scale(.985); }
 .test-recipe-note { margin: .7rem 0 0; color: var(--test-muted); font-size: .65rem; line-height: 1.65; }
 .test-case-run { display: grid; justify-items: start; gap: .25rem; margin-top: .75rem; color: var(--test-muted); font-size: .75rem; line-height: 1.5; }
+.history-delete-button { color: #963f34; }
+.history-delete-button:hover:not(:disabled) { border-color: #c88478; background: #fff4f0; }
 
 .test-results { min-width: 0; margin-top: 1.5rem; border: 1px solid var(--test-line); border-radius: .9rem; background: #fff; overflow: hidden; }
 .test-results-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; padding: 1.5rem 1.75rem; }

@@ -3,8 +3,8 @@
 ## Run
 
 ```powershell
-pip install -r requirements-web.txt
-uvicorn app_web:app --host 127.0.0.1 --port 8000 --reload
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn app_web:app --host 127.0.0.1 --port 8000
 ```
 
 Open:
@@ -12,6 +12,21 @@ Open:
 ```
 http://127.0.0.1:8000
 ```
+
+## Chọn file customer theo Office
+
+Đặt file TXT mã hóa UTF-8 trong `ofc_cd/test/` hoặc `ofc_cd/stg/`. Mỗi dòng chứa một mã customer. Tab **Kiếm data** liệt kê từng file kèm số mã sẽ chạy. Chọn **Quét lại file** sau khi thêm, sửa hoặc đổi tên file.
+
+| File đã chọn | Office gửi API | Danh sách dùng để chạy |
+|---|---|---|
+| `ANRBB.txt` | `ANRBB` | Chỉ mã trong file gốc |
+| `ANRBB_ALL3.txt` | `ANRBB` | Chỉ mã trong file ALL3 |
+| `ANRBB_Nhom_1.txt` | `ANRBB` | Chỉ mã trong file Nhom_1 |
+| `ANRBB2.txt` | `ANRBB2` | Tên không có dấu gạch dưới nên toàn bộ tên là mã Office |
+
+Ứng dụng lấy phần trước dấu `_` đầu tiên làm Office. Khi đổi môi trường, ứng dụng chỉ giữ lựa chọn nếu có đúng tên file bên môi trường mới.
+
+Ứng dụng bỏ dòng trống, bỏ khoảng trắng đầu và cuối mỗi dòng, giữ lần xuất hiện đầu tiên của từng mã và hiển thị số dòng trùng. File rỗng hoặc không đọc được sẽ không chạy. Nếu số mã thay đổi sau khi quét hoặc trong lúc chờ, hãy quét lại và tạo batch mới. Khi batch đã bắt đầu lấy dữ liệu, danh sách customer của lần chạy đó được giữ nguyên.
 
 ## LAN via nginx on Windows
 
@@ -46,17 +61,15 @@ This repo also includes:
 Typical flow:
 
 ```powershell
-cd C:\Users\hung.pn\Desktop\Code\toolReadJson
 powershell -ExecutionPolicy Bypass -File .\deploy\start_public.ps1
 ```
 
 If you prefer the old manual flow, keep `nginx` port `80` pointed to `http://127.0.0.1:8000` and run:
 
 ```powershell
-cd C:\Users\hung.pn\Desktop\Code\toolReadJson
 .\deploy\start_web_prod.ps1
 
-cd C:\Users\hung.pn\Downloads\nginx-1.29.4\nginx-1.29.4
+cd $env:NGINX_HOME  # Set this to the directory containing nginx.exe first
 .\nginx.exe -t
 .\nginx.exe -s reload
 ```
@@ -140,6 +153,9 @@ Mở job đã hoàn tất từ Lịch Sử, chọn tab **Tìm Case Test**, rồi
   và CSV chứa kết quả của lần tìm đang xem. Danh sách BL đã dùng được lưu theo job
   trong phiên tab trình duyệt. **Bắt đầu lượt mới** cho phép chọn lại các BL đó.
 - Mỗi bộ có 1–20 loại. Tìm theo dữ liệu cache của job, không gọi lại API nguồn.
+- Chọn **Tất cả office · TEST** hoặc **Tất cả office · STG** ở phạm vi tìm kiếm để tìm trong các job đã hoàn tất có sheet đang chọn. Có thể sử dụng pool khi chưa mở job. Xét job mới nhất trước để lấy bộ cùng INV + BL và dừng sớm khi đủ. Nếu còn thiếu, xét bộ cùng BL rồi ghép thêm BL từ các job. Các điều kiện dòng và Group condition được áp riêng trên từng job, giữ nguyên ý nghĩa các cờ đã phân loại. Nếu nhiều job có cùng BL, ưu tiên bản chứa nhiều loại cần tìm hơn khi ghép bổ sung. BL đã chọn được loại khỏi các lượt tìm tiếp trong cùng pool môi trường.
+- Kết quả pool ghi office, job và môi trường nguồn cho từng dòng. Thông báo hiển thị số job đã tìm và số dòng khớp điều kiện trong các job đã xét (có thể gồm dữ liệu từ các khoảng ngày trùng nhau). `Tìm thêm case` ghi nhớ riêng theo pool môi trường hoặc job đơn đang dùng.
+- File Excel và CSV tải xuống bỏ các cột `CASE_*`, bao gồm `CASE_TAGS`, sau khi lọc. Cờ vẫn có trong dữ liệu cache và bảng kết quả để sử dụng trong điều kiện.
 - Khi phải ghép nhiều BL, chọn BL bao phủ nhiều loại còn thiếu nhất, theo thứ tự
   dữ liệu nếu bằng nhau. Đây là cách chọn mẫu, không bảo đảm số bộ tối đa về mặt tổ hợp.
 
@@ -160,6 +176,10 @@ Kiểm tra: `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`.
 
 ## Nhiều Distinct field
 
+Tab 03 có phạm vi **Job đang mở**, **Tất cả office · TEST** và **Tất cả office · STG**, cùng ô **Sheet lọc** độc lập với tab Kết Quả. Mặc định `all_cases`; pool cho phép chọn các sheet vật lý hiện có trong các job hoàn tất của môi trường đã chọn. Builder, Raw, Chọn nhanh case và Group condition áp dụng trên từng job. Bấm Áp filter sẽ mở sheet đã chọn ở tab Kết Quả; nếu xem một sheet khác, điều kiện đã áp chỉ có hiệu lực khi quay về đúng sheet lọc. Tab Kết Quả có cột office/job/môi trường nguồn, hỗ trợ phân trang, tra dòng và xuất Excel. Excel của pool gộp các job nguồn khớp điều kiện vào một sheet kết quả và bỏ các cột `CASE_*`. Số dòng pool cộng các dòng từ những job đã xét, có thể lặp giữa các job có phạm vi ngày trùng nhau. Nút **Lấy từ Lọc Case** ở tab 07 cũng sao chép phạm vi, sheet đã áp và điều kiện.
+
+**Xuất Excel kết quả** tại tab Kết Quả xuất toàn bộ dòng hoặc nhóm khớp điều kiện và ô tìm kiếm của truy vấn đã hiển thị gần nhất, kể cả các trang chưa mở. Rows xuất các dòng chi tiết; Grouped xuất bảng tổng hợp. File chỉ chứa sheet kết quả đang chọn, tự tách phần nếu vượt giới hạn dòng của Excel. Với pool, danh sách job nguồn được lấy từ truy vấn đã hiển thị. Nút tải file trong Lịch sử vẫn xuất workbook của batch.
+
 Trong Lọc Case → Group condition, bấm **+ Thêm distinct field** để chọn nhiều cột.
 Minimum distinct đếm **tổ hợp** giá trị của các cột đã chọn trong mỗi nhóm.
 Ví dụ `CURR + SUBPROCESS`: `(USD, FRT)` và `(USD, MRI)` là 2 tổ hợp dù chỉ có 1 CURR.
@@ -177,9 +197,11 @@ python Code\migrate_secrets.py
 ```
 
 Then rotate/remove secret values from `config.json`.
-You can bootstrap from `config.example.json` for a non-secret baseline.
+See [README.md](README.md) for the local configuration and office files.
 
 ## Quản lý batch trong tab Theo Dõi
+
+- Lịch sử chỉ hiển thị batch Success. **Xóa & dọn dữ liệu** xóa thủ công khi batch Success không đang được đọc hoặc xuất Excel. Batch Fail/Canceled được tự dọn cache, file xuất và các tham chiếu dữ liệu sau khi đã kết thúc an toàn; thông tin trạng thái, log lỗi và nút Chạy lại còn ở tab Theo Dõi. Worker dọn dữ liệu chạy riêng và thử lại nếu job còn bận hoặc file còn khóa. SQLite tái sử dụng các trang đã giải phóng. File bên ngoài thư mục artifacts riêng của job được giữ lại.
 
 - Danh sách chỉ tự cập nhật mỗi 2 giây khi có batch pending/queued/running/đang dừng; khi hết batch hoạt động, dừng polling. Trang tải danh sách một lần khi mở, khi vào tab Theo Dõi hoặc bấm **Làm mới**; tạo/chạy lại batch sẽ bật polling trở lại. Batch tạo từ trình duyệt khác khi trang đang nghỉ cần bấm **Làm mới** để phát hiện.
 - Danh sách luôn gồm toàn bộ batch đang chờ/chạy và tối đa 100 batch đã kết thúc gần nhất. Lọc theo trạng thái hoặc tìm theo mã, office, môi trường.
